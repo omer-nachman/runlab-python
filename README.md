@@ -31,8 +31,26 @@ where one is known to be weak it is listed under [Known limits](#known-limits), 
 ## Get started
 
 ```bash
-pip install -U runlab-client    # installs, or upgrades an older copy; Python 3.10+
-runlab demo                     # sign in with GitHub, then a first verdict on simulated numbers
+pip install -U runlab-client  # in your venv or conda env (Python 3.10+); upgrades an older copy
+runlab demo                   # GitHub sign-in, then a verdict on simulated numbers
+```
+
+No venv, Python older than 3.10, or pip says "externally-managed-environment" (Homebrew)?
+Install the command with [uv](https://docs.astral.sh/uv/) instead; it fetches Python 3.10+
+itself (`--force` replaces a `runlab` an older install left behind):
+
+```bash
+uv tool install -U --force runlab-client
+```
+
+If uv is not installed, install it first with its standalone installer, then open a new terminal:
+
+```bash
+# On macOS and Linux.
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# On Windows.
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
 The first time, a browser opens to sign in with GitHub. Then the demo plans, records 10 seeds
@@ -46,7 +64,8 @@ quotable: treatment − baseline on acc = +0.01868 (95 % CI [+0.01371, +0.02365]
 ```
 
 Next, your own runs: the [Quickstart](#quickstart) below, with your training run in place of
-the simulated one.
+the simulated one. Installed the command with uv? Also `pip install -U runlab-client` where
+your training code runs, so it can import `runlab_client`; one sign-in serves both.
 
 ## Quickstart
 

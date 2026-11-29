@@ -1,6 +1,7 @@
 """runlab-client: Python client for the RunLab research API.
 
-    $ pip install -U runlab-client    # installs, or upgrades an older copy
+    $ pip install -U runlab-client    # installs, or upgrades an older copy (in a venv)
+    $ uv tool install -U --force runlab-client  # or: the command alone, where pip refuses
     $ runlab demo                     # GitHub sign-in, then a first verdict on simulated numbers
     $ runlab login                    # sign in only; the key stays on this machine
 

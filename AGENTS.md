@@ -6,8 +6,14 @@ interval, checked against a plan registered before the seeds ran.
 
 ## Setup
 
-- `pip install -U runlab-client` (Python 3.10+, no dependencies). It installs the `runlab`
-  command; `-U` upgrades an older copy to the latest release, so run it again to update.
+- `pip install -U runlab-client` in the venv or conda env that runs the code (Python 3.10+,
+  no dependencies). It installs both the `runlab` command and `runlab_client`; `-U` upgrades
+  an older copy to the latest release, so run it again to update.
+- No venv, Python older than 3.10, or pip says "externally-managed-environment" (Homebrew):
+  `uv tool install -U --force runlab-client` installs the command (uv fetches Python 3.10+;
+  `--force` replaces a `runlab` an older install left behind). Code that imports
+  `runlab_client` still needs the pip line in its own environment; one `runlab login` serves
+  both.
 - Access: the user runs `runlab login` once (it needs them to sign in with GitHub in a
   browser and approve, so ask them to run it; never approve for them). After that,
   `RunLab()` finds the saved key with no settings; `runlab whoami` shows who it signs in as.

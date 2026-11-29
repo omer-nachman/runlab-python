@@ -14,6 +14,12 @@ patch never does (see "Versioning and 1.0" in the README).
 - The install line is now `pip install -U runlab-client`: run again, it upgrades an older
   copy to the latest release (plain `pip install` kept the old one: "Requirement already
   satisfied").
+- Where pip cannot install it (no venv and pip says "externally-managed-environment", as
+  Homebrew's Python does; or Python 3.9, "No matching distribution"), the README now gives
+  `uv tool install -U --force runlab-client`, the same on macOS, Linux and Windows: uv fetches
+  Python 3.10+ and installs the command in its own environment. `-U` upgrades an older copy;
+  `--force` replaces a `runlab` command an older install left in the same folder (uv otherwise
+  stops: "Executables already exist").
 
 ## 0.4.0 (2026-11-27)
 
