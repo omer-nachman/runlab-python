@@ -663,7 +663,82 @@ def login(url: str | None = None, *, browser: bool = True, host: str | None = No
     raise RunLabError(0, "the code expired: run `runlab login` again")
 
 
+def _when(t: Any) -> str:
+    """An epoch time as its UTC date, or "never"."""
+    return time.strftime("%Y-%m-%d", time.gmtime(float(t))) if t else "never"
+
+
+def _keys_text(keys: list[dict[str, Any]], prog: str) -> str:
+    """`whoami --keys`: one line per live API key, `*` on the one this machine uses."""
+    if not keys:
+        return f"no API keys: `{prog} login` makes one"
+    rows = [("", "ID", "NAME", "CREATED", "LAST USED")] + [
+        ("*" if k.get("current") else "", _printable(k.get("id")), _printable(k.get("name") or ""),
+         _when(k.get("created_at")), _when(k.get("last_used"))) for k in keys]
+    width = [max(len(r[i]) for r in rows) for i in range(5)]
+    lines = ["  ".join(c.ljust(width[i]) for i, c in enumerate(r)).rstrip() for r in rows]
+    return "\n".join(lines + [f"* this machine. Revoke one: `{prog} logout --key ID`; every "
+                              f"key and web sign-in: `{prog} logout --all`"])
+
+
+def _revoke_keys(key: int | None, prog: str) -> int:
+    """`logout --key ID`, or `logout --all` (key None): revoke at RunLab with the token
+    this machine uses, by yourself. The saved key is forgotten here when it was revoked."""
+    rl = RunLab(retries=0)
+    if not rl.token:
+        print(f"not logged in to {rl.url}: run `{prog} login`", file=sys.stderr)
+        return 1
+    try:
+        out = rl.request("DELETE", "/me/keys" if key is None else f"/me/keys/{key}")
+    except RunLabError as exc:
+        print(f"error: {_printable(exc.message)}", file=sys.stderr)
+        return 1
+    if out.get("current") and saved_login()[1] == rl.token:
+        forget_login()
+    if key is None:
+        n, m = int(out.get("keys") or 0), int(out.get("sessions") or 0)
+        print(f"Signed out everywhere at {rl.url}: {n} API key{'s' * (n != 1)} revoked, "
+              f"{m} web sign-in{'s' * (m != 1)} ended")
+    else:
+        print(f"Revoked key {key} at {rl.url}")
+    if out.get("current"):
+        print(f"this machine's key was one of them: `{prog} login` signs it in again",
+              file=sys.stderr)
+    elif rl.token.startswith("lr_"):
+        print(f"note: your own token (lr_) still works: `{prog} login --rotate` replaces it",
+              file=sys.stderr)
+    return 0
+
+
+def _rotate_token(url: str | None, prog: str) -> int:
+    """`login --rotate`: a new token in place of the one this machine uses, the old one dead
+    in the same step, by yourself. A saved key is replaced in its file; a token from the
+    environment is printed once, for you to put wherever it is set."""
+    rl = RunLab(url, retries=0)
+    if not rl.token:
+        print(f"not logged in to {rl.url}: run `{prog} login`", file=sys.stderr)
+        return 1
+    try:
+        new = str(rl.request("POST", "/me/token/rotate")["token"])
+    except RunLabError as exc:
+        hint = (f": if it went through, the old token no longer works and `{prog} login` "
+                "signs in again" if exc.status == 0 else "")
+        print(f"error: {_printable(exc.message)}{hint}", file=sys.stderr)
+        return 1
+    saved_url, saved = saved_login()
+    if saved and saved == rl.token and _same(rl.url, saved_url):
+        print(f"Rotated: the new key is saved to {save_login(rl.url, new)}; the old one no "
+              "longer works")
+        return 0
+    print(new)
+    print("Rotated: the new token is above, shown once; the old one no longer works. Put it "
+          "wherever RUNLAB_TOKEN is set (shell profile, .env, CI secret)", file=sys.stderr)
+    return 0
+
+
 def _cmd_login(args: Any) -> int:
+    if getattr(args, "rotate", False):
+        return _rotate_token(args.url, args.prog)
     try:
         who = login(args.url, browser=not args.no_browser)
     except RunLabError as exc:
@@ -688,10 +763,18 @@ def _cmd_whoami(args: Any) -> int:
         print(f"error: {exc}{hint}", file=sys.stderr)
         return 1
     print(f"{me.get('name')} ({me.get('role')}) at {rl.url}")
+    if getattr(args, "keys", False):
+        try:
+            print(_keys_text(rl.request("GET", "/me/keys")["keys"], args.prog))
+        except RunLabError as exc:
+            print(f"error: {_printable(exc.message)}", file=sys.stderr)
+            return 1
     return 0
 
 
 def _cmd_logout(args: Any) -> int:
+    if getattr(args, "key", None) is not None or getattr(args, "all", False):
+        return _revoke_keys(None if args.all else args.key, args.prog)
     url, token = saved_login()
     if not token:
         print("not logged in on this machine")
@@ -788,9 +871,18 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     lg.add_argument("--url", help="your RunLab URL (default: env RUNLAB_URL, else the one you "
                     f"logged in to, else {DEFAULT_URL})")
     lg.add_argument("--no-browser", action="store_true", help="only print the link")
+    lg.add_argument("--rotate", action="store_true", help="replace the key or token this "
+                    "machine uses with a new one; the old one stops working at once")
     who = sub.add_parser("whoami", help="who this machine is signed in as")
     who.add_argument("--url", help="your RunLab URL (default: the one you logged in to)")
-    sub.add_parser("logout", help="revoke the saved key and delete it")
+    who.add_argument("--keys", action="store_true", help="also list your live API keys, the "
+                     "one this machine uses marked *")
+    out = sub.add_parser("logout", help="revoke the saved key and delete it")
+    g = out.add_mutually_exclusive_group()
+    g.add_argument("--key", type=int, metavar="ID", help="revoke your API key ID instead (a "
+                   f"lost laptop's), as `{prog} whoami --keys` lists them")
+    g.add_argument("--all", action="store_true", help="sign out everywhere: revoke every API "
+                   "key of yours and end every web sign-in")
     dm = sub.add_parser("demo", help="try RunLab in one command: sign in if needed, then a "
                         "10-seed comparison on simulated numbers, ending in a verdict",
                         description="Sign in if this machine is not yet, then plan, record 10 "
