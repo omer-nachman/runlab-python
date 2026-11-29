@@ -61,6 +61,7 @@ treatment vs baseline on acc (higher is better): treatment is better
   paired_t: diff +0.01868 [95% CI +0.01371, +0.02365], p=1.37e-05, n=10 (A 10, B 10)
   ...
 quotable: treatment − baseline on acc = +0.01868 (95 % CI [+0.01371, +0.02365]; ...)
+The verdict page: https://runlab.tools/v/...
 ```
 
 Next, your own runs: the [Quickstart](#quickstart) below, with your training run in place of

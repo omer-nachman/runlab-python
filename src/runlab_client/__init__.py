@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Any
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -831,6 +831,8 @@ def _cmd_demo(args: Any) -> int:
         v = rl.compare(project, "treatment", "baseline", "acc")
         say("4/4 report: may a write-up quote it?")
         claims = rl.report(project, arm="treatment", metric="acc").get("claims") or []
+        listed = rl.verdicts(project, limit=1)
+        rows = listed.get("verdicts") if isinstance(listed, dict) else listed
     except RunLabError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -844,6 +846,9 @@ def _cmd_demo(args: Any) -> int:
     print(v.get("text") or v.get("verdict"))
     for c in claims:
         print(f"{c.get('status')}: {c.get('quote')}")
+    vid = rows[0].get("id") if rows and isinstance(rows[0], dict) else None
+    if vid is not None:
+        print(f"\nThe verdict page: {rl.url}/v/{vid}")
     print(f"\nDone in {time.monotonic() - t0:.0f} s, in your project `{project}`. The numbers "
           "were simulated.\nNext, your own runs: replace train() in " + QUICKSTART)
     return 0
