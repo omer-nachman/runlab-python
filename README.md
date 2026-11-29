@@ -366,8 +366,9 @@ Actions job with `id-token: write`, nothing (keyless, for `runlab verdict`).
 |---|---|
 | `runlab demo [--project P] [--url URL] [--no-browser]` | Sign in if needed, then plan, record 10 simulated seeds per arm, compare and report, in project `runlab-demo`. |
 | `runlab login [--url URL] [--no-browser]` | Sign in with GitHub. |
-| `runlab whoami [--url URL]` | Who you are signed in as. |
-| `runlab logout` | Sign out. |
+| `runlab login --rotate` | Replace the key this machine uses with a new one; the old one stops working at once. |
+| `runlab whoami [--url URL] [--keys]` | Who you are signed in as; `--keys` also lists your live API keys, this machine's marked `*`. |
+| `runlab logout [--key ID \| --all]` | Sign out. `--key ID` revokes one key instead (a lost laptop's, as `whoami --keys` lists them); `--all` revokes every key and ends every web sign-in. |
 | `runlab worker ...` | Run a study's seed pairs here (see above). |
 | `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record RESULT lines, compare the spec's arms, pass or fail as a pull-request check (see above). |
 | `runlab --version` | The client's version. |

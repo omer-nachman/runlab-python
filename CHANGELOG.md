@@ -6,6 +6,12 @@ patch never does (see "Versioning and 1.0" in the README).
 
 ## Unreleased
 
+### Added
+- Manage your own keys from the terminal: `runlab whoami --keys` lists your live API keys
+  (this machine's marked `*`), `runlab logout --key ID` revokes one (a lost laptop's),
+  `runlab logout --all` revokes every key and ends every web sign-in, and
+  `runlab login --rotate` replaces the key this machine uses, the old one dead at once.
+
 ### Changed
 - `runlab demo` no longer prints a link to a verdict web page: RunLab's public service has no
   website for now, only the API and sign-in. The verdict, its 95 % CI and the quotable claims
