@@ -329,14 +329,18 @@
                   },
                   "n_max": {
                     "type": "integer",
+                    "minimum": 2,
                     "description": "Most seeds per arm you will run."
                   },
                   "n_min": {
                     "type": "integer",
+                    "minimum": 2,
                     "description": "Fewest seeds per arm before a decision (default 2)."
                   },
                   "alpha": {
                     "type": "number",
+                    "exclusiveMinimum": 0,
+                    "exclusiveMaximum": 1,
                     "description": "Significance level (default 0.05)."
                   },
                   "stopping": {
@@ -1707,6 +1711,8 @@
                   },
                   "lease_s": {
                     "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 604800,
                     "description": "Seconds the next pair stays reserved for this worker (at most 7 days)."
                   }
                 },
@@ -1822,8 +1828,11 @@
         }
       },
       "CI": {
-        "type": "array",
-        "description": "95 % confidence interval of `diff`, [low, high]; null bounds when not computable.",
+        "type": [
+          "array",
+          "null"
+        ],
+        "description": "95 % confidence interval of `diff`, [low, high]; null bounds when not computable, null when no test ran (`insufficient`).",
         "items": {
           "type": [
             "number",
