@@ -4,6 +4,15 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.2 (2026-12-01)
+
+### Changed
+- Simplified the README for faster onboarding: highlights Python 3.10+ with zero dependencies,
+  shows `pip install -U runlab-client` and `runlab demo` output before collapsing the `uv`
+  fallback, leads sequential studies with `runlab worker` (on your own machine) and its
+  `plan()` step, collapses long reference tables (`<details>`), and separates module-level
+  helpers (`result_line`, `login`, `saved_login`, `config_dir`) from `RunLab` methods.
+
 ## 0.4.1 (2026-11-29)
 
 ### Added

@@ -7,37 +7,38 @@
 
 **Did my change actually help?**
 
-RunLab compares a change (a new augmentation, loss or learning rate) with its baseline across
-random seeds and tells you whether it really improved your metric. For AI researchers and ML
-engineers, and coding agents working with them.
+RunLab compares a change (an augmentation, loss, prompt, or learning rate) against its baseline
+across random seeds and returns a verdict you can quote — built for AI researchers, ML engineers,
+and their coding agents. Your training stays where it runs today; the Python client and `runlab`
+CLI require Python 3.10+ and **zero dependencies** (standard library only).
 
-Your training stays where it runs today. You record each seed's metric for both arms from
-Python or the `runlab` command, and RunLab gives back a verdict you can quote, built from:
-
-- a pre-registered plan;
-- a paired test across seeds, with a 95 % confidence interval;
-- checks that refuse a comparison that would mislead, e.g. arms tuned with unequal budgets.
-
-**Status: public preview (0.x).** Method names, response fields and the CLI may still change
-before 1.0; every change is in [CHANGELOG.md](https://github.com/omer-nachman/runlab-python/blob/main/CHANGELOG.md),
-breaking ones first. The statistics are not a preview: each test is checked by simulation, and
-where one is known to be weak it is listed under [Known limits](#known-limits), with numbers.
-
-## Documentation
-
-- [API reference](https://omer-nachman.github.io/runlab-python/api.html)
-- [Examples](https://github.com/omer-nachman/runlab-python/tree/main/examples): Python and curl
+[API reference](https://omer-nachman.github.io/runlab-python/api.html) · [Examples](https://github.com/omer-nachman/runlab-python/tree/main/examples) · [Coding agents](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md) · [Changelog](https://github.com/omer-nachman/runlab-python/blob/main/CHANGELOG.md)
 
 ## Get started
 
 ```bash
-pip install -U runlab-client  # in your venv or conda env (Python 3.10+); upgrades an older copy
-runlab demo                   # GitHub sign-in, then a verdict on simulated numbers
+pip install -U runlab-client   # Python 3.10+, zero dependencies; upgrades an older copy
+runlab demo                    # signs in with GitHub, then runs a 10-seed demo
 ```
 
-No venv, Python older than 3.10, or pip says "externally-managed-environment" (Homebrew)?
-Install the command with [uv](https://docs.astral.sh/uv/) instead; it fetches Python 3.10+
-itself (`--force` replaces a `runlab` an older install left behind):
+The first time, a browser opens to sign in with GitHub. The demo plans, records 10 simulated seeds
+per arm, compares them, and prints a verdict in seconds:
+
+```text
+treatment vs baseline on acc (higher is better): treatment is better
+  paired_t: diff +0.01868 [95% CI +0.01371, +0.02365], p=1.37e-05, n=10 (A 10, B 10)
+  ...
+quotable: treatment − baseline on acc = +0.01868 (95 % CI [+0.01371, +0.02365]; ...)
+The verdict page: https://runlab.tools/v/...
+```
+
+To sign in without running the demo, run `runlab login`.
+
+<details>
+<summary>No venv, Python &lt; 3.10, or pip says "externally-managed-environment"?</summary>
+
+Install the CLI with [uv](https://docs.astral.sh/uv/) — it fetches Python 3.10+ itself (`--force`
+replaces an older `runlab` executable):
 
 ```bash
 uv tool install -U --force runlab-client
@@ -53,352 +54,317 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-The first time, a browser opens to sign in with GitHub. Then the demo plans, records 10 seeds
-per arm, compares and reports, in seconds:
+To also import `runlab_client` inside your training script, run `pip install -U runlab-client` in
+your training environment; one sign-in serves both.
 
-```text
-treatment vs baseline on acc (higher is better): treatment is better
-  paired_t: diff +0.01868 [95% CI +0.01371, +0.02365], p=1.37e-05, n=10 (A 10, B 10)
-  ...
-quotable: treatment − baseline on acc = +0.01868 (95 % CI [+0.01371, +0.02365]; ...)
-The verdict page: https://runlab.tools/v/...
-```
-
-Next, your own runs: the [Quickstart](#quickstart) below, with your training run in place of
-the simulated one. Installed the command with uv? Also `pip install -U runlab-client` where
-your training code runs, so it can import `runlab_client`; one sign-in serves both.
+</details>
 
 ## Quickstart
+
+Four calls take an experiment from plan to quotable verdict:
 
 ```python
 from runlab_client import RunLab
 
-rl = RunLab()                                    # the key `runlab demo` / `login` saved
+rl = RunLab()  # uses `runlab demo` / `runlab login` credentials, or RUNLAB_TOKEN
 
-# 1. Pre-register, before any seed runs.
+# 1. Pre-register before any seed runs.
 rl.plan("resnet-aug", "mixup", "baseline", "acc",
-        hypothesis="mixup raises top-1 accuracy", n_max=10, stopping="fixed")
+        hypothesis="mixup raises top-1 accuracy",
+        n_max=10, stopping="fixed")  # fixed: compare once after all 10 seeds
 
-# 2. Record each seed's metric for both arms (use the same seeds for both).
+# 2. Record each seed's metric for both arms (same seeds for both).
 for seed in range(10):
     rl.result("resnet-aug", "mixup", acc=train("mixup", seed), seed=seed)
     rl.result("resnet-aug", "baseline", acc=train("baseline", seed), seed=seed)
 
-# 3. Compare once, after the planned seeds ran.
+# 3. Compare once, after all planned seeds finish.
 v = rl.compare("resnet-aug", "mixup", "baseline", "acc")
-print(v["verdict"], v["prereg"]["status"])      # a_better ok
+print(v["verdict"], v["prereg"]["status"])  # a_better ok
 print(v["text"])
-# mixup vs baseline on acc (higher is better): mixup is better
-#   paired_t: diff +0.0178 [95% CI +0.0094, +0.0262], p=0.00098, n=10 (A 10, B 10)
-#   ... (relative effect, rank test, seed stability, fragility, plan, equal budget)
 
-# 4. May a write-up quote it?
+# 4. Check which wins a write-up may quote (adjusted across all pairs in the project).
 for c in rl.report("resnet-aug")["claims"]:
-    print(c["status"], c["quote"])                # quotable mixup − baseline on acc = ...
+    print(c["status"], c["quote"])  # quotable mixup − baseline on acc = ...
 ```
 
-`train` is your training run.
+Replace `train` with your training function. See
 [examples/quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py)
-runs as is, with a simulated `train`;
-[examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh)
-is the same loop over plain HTTP.
+for a runnable script and
+[examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh) for
+plain HTTP.
 
-## The loop
-
-| Step | Client | HTTP | What RunLab does |
-|---|---|---|---|
-| 1. Plan | `plan(project, a, b, metric, hypothesis, n_max)` | `POST /api/v1/research/plans` | Stores the plan and its hash. Estimates power from seeds already recorded (`power_check`). |
-| 2. Record | `result(project, arm, seed=s, metric=value)` or `record(project, lines)` | `POST /api/v1/research/results` | Stores one row per arm, seed and metric. A line it already has is skipped, so retries are safe. |
-| 3. Compare | `compare(project, a, b, metric)` | `POST /api/v1/research/compare` | Runs the paired t-test on a − b over shared seeds (Welch's test if fewer than 2 are shared). Checks the plan and records the verdict. |
-| 4. Quote | `report(project)` | `GET /api/v1/research/report` | Says which verdicts a write-up may quote, after the false-discovery-rate correction across every comparison in the project. |
-| Audit | `verdicts(project)`, `verdict(id)` | `GET /api/v1/research/verdicts`, `GET /api/v1/verdicts/{id}` | Shows every recorded verdict, each seed's values, and whether it still holds on today's results. |
-| Delegate | `start_study(...)`, `wait_study(id)` | `POST /api/v1/research/studies` | Runs the seeds itself under a dollar cap and stops once the evidence decides (see below). |
-
-### Results
-
-RunLab stores each result as one line:
-
-```
-RESULT: <arm> <metric>=<number> seed=<n> [<param>=<value> ...]
-```
-
-`result()` builds these lines, so you only write them yourself when your training script
-prints them (send its log to `record()`) or when you call the HTTP API directly.
-
-- Names use letters, digits, `_`, `.` and `-`; arm names start with a letter.
-- Lines that do not start with `RESULT:` are ignored, so a whole training log can go to
-  `record()` as is.
-- If one RESULT line is malformed, or there is none, the call stores nothing and fails with
-  a 400.
-- Project names are case-insensitive and may not contain `~`.
-- Params are optional; keep an arm's params the same on every seed. Each distinct set of
-  params counts as one tuned configuration. A compare whose arms differ by more than 1.25x
-  in configurations is refused (`refused_by: equal_budget`).
-
-### Verdicts
-
-`a` is the treatment, `b` the baseline; `diff` is the mean of a − b, so it is positive when a
-scored higher. Lower is better for metric names containing `loss`, `error`, `err`,
-`perplexity`, `ppl`, `wer`, `cer`, `mse`, `mae`, `rmse`, `nll`, `latency`, `fid` (also
-`fid50k`, `fid10k`), `kid`, `regret`, `bpb`, `bpc`, `bpd`, `bits_per_byte`, `bits_per_char`,
-`bits_per_dim`, `cross_entropy`, `xent`, `kl`, `ece`, `fpr`, `fnr` or `eer` as a whole word
-(between `_`, `.`, `/` or `-`), higher otherwise; `better="higher"` or `better="lower"`
-overrides. Pass `better` whenever your metric's name is not in this list.
-
-| `verdict` | Meaning |
-|---|---|
-| `a_better` / `b_better` | p < alpha (default 0.05) and the difference favours that arm. |
-| `no_detectable_difference` | p ≥ alpha. This is not evidence that the arms are equal; for that, pass `margin`. |
-| `equivalent` | With `margin`: the 95 % CI lies inside ±margin. |
-| `non_inferior` | With `margin`: a is worse than b by less than margin. |
-| `insufficient` | An arm has fewer than 2 seeds, so there is no test. |
-| `refused` | A check found that any verdict would mislead. `refused_by` names the check and `why` says what to fix. |
-
-Next to `verdict`, read `prereg.status`: `ok`; `deviation`, with `issues` (e.g. compared
-before `n_max` seeds, or planned after more than 3 seeds were seen); `missing` (no plan); or
-`tampered`. Then read `warnings`, e.g. `peeking`.
+## How verdicts work
 
 ### What keeps a verdict honest
 
-| Rule | Why | What you see |
+| Guard | Why | What RunLab does |
 |---|---|---|
-| Plan first | Choosing the metric or the number of seeds after seeing results inflates false positives. | `prereg.status` is `deviation` or `missing`. Amending a plan needs a reason, and every version is kept. |
-| Look once | `compare` is a fixed-n test. Re-reading its p-value as seeds arrive breaks its alpha. | Each call on grown data is a new "look". From the second look on, the response warns `peeking`, and `report()` marks the pair `not_quotable`. A call on unchanged data is the same look. To stop early validly, use a study. |
-| Equal budgets | A tuned arm against an untuned baseline measures the tuning, not the change. | With more than 1.25x the configurations on one arm, the verdict is `refused` (`refused_by: equal_budget`). |
-| Many comparisons | At alpha 0.05, about 1 in 20 pairs with no real difference still comes out a "win". | `report()` applies Benjamini-Hochberg across all pairs in the project. Each claim is `quotable`, `quotable_with_caveat` or `not_quotable`, and carries a ready `quote`. |
-| Results can go bad | A seed or dataset later found broken undermines verdicts built on it. | `verdicts()` counts verdicts built on results since marked bad in `stale`; `verdicts(recheck=True)` judges each pair again on today's results (`unchanged`, `inputs_changed` or `flipped`). |
+| **Plan first** | Picking metrics or seed counts after seeing results inflates false wins. | Checks `prereg.status` (`ok`, `deviation`, `missing`, `tampered`). Amendments need a reason; every version is kept. |
+| **Look once** | Re-testing a fixed-n p-value as seeds arrive breaks alpha. | Calling `compare` on grown data warns `peeking` and marks the pair `not_quotable`. Re-comparing unchanged data is fine. To stop early validly, use a [study](#studies-stop-early-as-seeds-run). |
+| **Equal budgets** | Tuning one arm harder than the baseline measures tuning, not the change. | Refuses the verdict (`refused_by: equal_budget`) if one arm has > 1.25× as many parameter configs. |
+| **Multiple testing** | At alpha 0.05, ~1 in 20 null pairs looks like a win. | `report()` applies Benjamini-Hochberg across the project (`quotable`, `quotable_with_caveat`, or `not_quotable`). |
+| **Stale inputs** | Bad seeds or datasets undermine verdicts built on them. | `verdicts()` reports `stale` counts; `verdicts(recheck=True)` re-judges pairs (`unchanged`, `inputs_changed`, or `flipped`). |
+
+### Verdicts and metric direction
+
+`a` is the treatment and `b` is the baseline; `diff` is the mean of `a − b` over shared seeds
+(paired t-test, or Welch's test if fewer than 2 seeds are shared). Common lower-is-better metrics
+(`loss`, `error`, `perplexity`, `latency`, `mse`, `fid`, …) are detected automatically; pass
+`better="lower"` or `better="higher"` whenever unsure. Always check `prereg["status"]` and
+`warnings` next to `verdict`.
+
+| `verdict` | Meaning |
+|---|---|
+| `a_better` / `b_better` | `p < alpha` (default `0.05`) and the difference favours that arm. |
+| `no_detectable_difference` | `p >= alpha`. Not proof of equality — pass `margin` to test equivalence. |
+| `equivalent` / `non_inferior` | With `margin`: 95% CI lies within `±margin`, or `a` is worse by less than `margin`. |
+| `insufficient` | Fewer than 2 seeds in an arm; no test ran. |
+| `refused` | A guardrail blocked the verdict; `refused_by` and `why` say what to fix. |
+
+<details>
+<summary>Full list of lower-is-better metric names</summary>
+
+Lower is better when the metric name contains any of these as a whole word (between `_`, `.`, `/`
+or `-`): `loss`, `error`, `err`, `perplexity`, `ppl`, `wer`, `cer`, `mse`, `mae`, `rmse`, `nll`,
+`latency`, `fid` (also `fid50k`, `fid10k`), `kid`, `regret`, `bpb`, `bpc`, `bpd`, `bits_per_byte`,
+`bits_per_char`, `bits_per_dim`, `cross_entropy`, `xent`, `kl`, `ece`, `fpr`, `fnr`, `eer`.
+Everything else defaults to higher-is-better unless `better` is passed.
+
+</details>
+
+### Recording results from logs
+
+Prefer `rl.result(...)` from Python. If your training script prints logs instead, emit `RESULT:`
+lines and pass the whole log to `rl.record(project, log_text)`:
+
+```text
+RESULT: <arm> <metric>=<number> seed=<n> [<param>=<value> ...]
+```
+
+Non-`RESULT:` lines are ignored; duplicate lines are skipped (`already`), so retries are safe. Any
+malformed `RESULT:` line (or none) fails with 400 and stores nothing. Names use letters, digits,
+`_`, `.`, `-` (arms start with a letter); project names are case-insensitive and cannot contain
+`~`. Optional `param=value` pairs track tuning configs (keep them constant across an arm's seeds).
 
 ### Known limits
 
-Every test is checked by simulation: 10,000 synthetic data sets per case, at 3, 5, 10 and 30
-seeds; a case counts as failing only when it fails again on a second, independent run. These
-cases fail, and RunLab does **not** warn about them in the verdict (a skewness warning was tried
-and dropped: it missed most of the false wins):
+Every test is checked by simulation (10,000 synthetic datasets per case at 3, 5, 10, and 30 seeds;
+failures must reproduce on a second run). RunLab does **not** yet warn about these cases in the
+verdict (a skewness warning was tested and dropped because it missed most false wins):
 
-| Data | What goes wrong | Measured (target) | What to do |
+| Case | What goes wrong | Measured (target) | What to do |
 |---|---|---|---|
-| Skewed per-seed differences: latency, cost, perplexity, a loss with rare blow-ups | `compare` calls a win too often; its 95 % CI is too narrow | false wins 0.12-0.18 (0.05); CI coverage 0.82-0.88 (0.95) | before any seed runs, `plan(..., scale="log")` (or `"rank"`): `compare` then tests on that scale |
-| The same, in a study (sequential test, one look per seed) | stops on a false win too often; the interval at the stop is too narrow | false wins 0.15 / 0.21 at 10 / 30 seeds (0.05); coverage 0.79-0.93 (0.95) | record the metric's log as its own metric and run the study on that |
-| The same, with `margin` (equivalence) | calls arms equivalent too often when the true gain equals the margin | 0.16-0.24 (0.05) | as in the first row |
+| Skewed per-seed diffs (latency, cost, perplexity, losses with blow-ups) in `compare` | Too many false wins; 95% CI too narrow | false wins 0.12–0.18 (0.05); CI coverage 0.82–0.88 (0.95) | Before running seeds, `plan(..., scale="log")` or `scale="rank"` |
+| Skewed per-seed diffs in a sequential study (one look per seed) | Stops early on false wins; stopping interval too narrow | false wins 0.15 / 0.21 at 10 / 30 seeds (0.05); coverage 0.79–0.93 (0.95) | Record `log(metric)` as its own metric and run the study on that |
+| Skewed per-seed diffs with `margin` (equivalence) | Calls arms equivalent too often when true gain equals margin | false equivalence 0.16–0.24 (0.05) | Before running seeds, `plan(..., scale="log")` or `scale="rank"` |
 
-## Studies: let RunLab run the seeds
+## Studies: stop early as seeds run
 
-RunLab runs both arms one seed pair at a time and stops as soon as an always-valid sequential test
-(mSPRT) decides. It also stops at `n_max`, or at your dollar cap, whichever comes first.
+A sequential study tests after each seed pair with an always-valid sequential test (mSPRT) and
+stops as soon as the evidence decides, `n_max` is reached, or the next pair would pass your dollar
+cap.
+
+### Run seeds on your own machine (`runlab worker`)
+
+1. Register a sequential plan (`stopping="msprt"` is the default):
+
+   ```python
+   from runlab_client import RunLab
+
+   RunLab().plan("resnet-aug", "mixup", "baseline", "acc",
+                 hypothesis="mixup raises top-1 accuracy", n_max=20)
+   ```
+
+2. Run `runlab worker` on your laptop, GPU box, or cluster node. Your command prints
+   `<metric>=<value>` to stdout; `{arm}`, `{seed}`, and param placeholders are substituted without
+   a shell:
+
+   ```bash
+   runlab worker --project resnet-aug --a mixup --b baseline --metric acc \
+       --max-usd 5 --usd-per-hour 0.8 --param epochs=10 \
+       --cmd "python train.py --arm {arm} --seed {seed} --epochs {epochs}"
+   # seed 0: mixup acc=0.853, baseline acc=0.801 (412.3 s)
+   # ...
+   # study st_...: decided (A, winner mixup) after 6 pairs, $0.5496
+   ```
+
+- `--usd-per-hour` prices wall time toward `--max-usd` (and records `wall_s` and `usd` per run).
+- Add workers with `--study st_...`; pass `--worker NAME` to resume an open pair after a restart.
+- Non-zero exit, missing metric, or `--timeout` marks a run failed and skips the pair.
+- From Python: `s = rl.start_worker_study(...)`, then `rl.run_worker(s["id"], cmd)`.
+
+### Hosted studies
+
+When named training commands are enabled, RunLab can run the seed pairs for you (using the same
+`stopping="msprt"` plan):
 
 ```python
-rl.plan("resnet-aug", "mixup", "baseline", "acc",
-        hypothesis="mixup raises top-1 accuracy", n_max=20)        # stopping="msprt", the default
 s = rl.start_study("resnet-aug", command="train", a="mixup", b="baseline", metric="acc",
                    max_usd=5, arm_params={"mixup": {"alpha": "0.2"}})
 s = rl.wait_study(s["id"])
-print(s["state"], s["winner"], s["pairs"], s["usd"])                  # e.g. decided mixup 6 0.84
+print(s["state"], s["winner"], s["pairs"], s["usd"])  # e.g. decided mixup 6 0.84
 ```
 
-- `command` names the training command to run. `params` and `arm_params` fill its
-  placeholders, using values of letters, digits and `_.:+=-` only.
-- Every check runs before anything starts. A refusal raises `RunLabError` with status 400
-  and costs nothing, e.g. an unknown command, no msprt plan, or a cap that is too high.
-- `state` is one of:
+All checks run before anything starts (a refusal raises 400 and costs nothing). Placeholder values
+in `params` and `arm_params` allow letters, digits, and `_.:+=-` only.
 
-  | `state` | Meaning |
-  |---|---|
-  | `running` | Still running seeds. |
-  | `decided` | The sequential test stopped. `decision` is `A` or `B` (`winner` names the arm), or `futile` (no detectable difference at this budget) or `equivalent` (`winner` is null). |
-  | `undecided` | `n_max` seeds ran without a decision. |
-  | `budget` | Stopped undecided: the next pair would have passed `max_usd`. |
-  | `killed` | Still running when the time `max_usd` buys ran out; stopped hard. |
-  | `failed` | The command failed or printed no result; see `detail`. |
-  | `lost` | Stopped reporting long past its deadline. |
-  | `refused` | Refused at the start (that call raised a 400); listed for the record. |
+<details>
+<summary>Study states (<code>running</code>, <code>decided</code>, <code>budget</code>, …)</summary>
 
-### Run the seeds on your own machine
+| `state` | Meaning |
+|---|---|
+| `running` | Still running seed pairs. |
+| `decided` | Sequential test stopped: `decision` is `A` or `B` (`winner` names the arm), `futile`, or `equivalent` (`winner` is null). |
+| `undecided` | Reached `n_max` seed pairs without a decision. |
+| `budget` | Stopped undecided before the next pair would exceed `max_usd`. |
+| `killed` | Stopped hard when the time `max_usd` buys ran out. |
+| `failed` | Command failed or printed no result; see `detail`. |
+| `lost` | Stopped reporting well past its deadline. |
+| `refused` | Refused before starting (that call raised 400); listed for the record. |
 
-Your GPU box, laptop or cluster node can run the seeds instead: RunLab hands out seed pairs,
-decides with the same sequential test, and stops at `n_max` or before the next pair would pass
-your dollar cap. Your training command prints `<metric>=<value>`; `{arm}`, `{seed}` and your
-params' names are filled in (no shell runs it).
-
-```bash
-runlab worker --project resnet-aug --a mixup --b baseline --metric acc \
-    --max-usd 5 --usd-per-hour 0.8 --param epochs=10 \
-    --cmd "python train.py --arm {arm} --seed {seed} --epochs {epochs}"
-# seed 0: mixup acc=0.853, baseline acc=0.801 (412.3 s)
-# ...
-# study st_...: decided (A, winner mixup) after 6 pairs, $0.5496
-```
-
-- `--usd-per-hour` is what an hour of your machine costs; each pair's run time is charged at
-  it, so `--max-usd` caps your own spend.
-- Start more workers with `--study st_...` (another terminal or machine): each gets its own
-  seeds. Give each a `--worker` name to get its open pair back after a restart.
-- A run that exits non-zero, prints no value or passes `--timeout` seconds counts as failed;
-  the pair is skipped, as when RunLab runs the seeds.
-- Each run's time is recorded next to its metric, as `wall_s` and `usd` of its arm and seed.
-- From Python: `s = rl.start_worker_study(...)`, then `rl.run_worker(s["id"], cmd)`.
+</details>
 
 ## Pull-request check: `runlab verdict`
 
-`runlab verdict` turns a comparison into a check on each pull request: the difference, its
-95 % CI and the verdict, passing or failing on what you expected of the change. On GitHub the
-[runlab-action](https://github.com/omer-nachman/runlab-action) runs it in about 5 lines of
-workflow YAML.
+`runlab verdict` turns a comparison into a GitHub pull-request check (difference, 95% CI, and
+pass/fail status). On GitHub, [runlab-action](https://github.com/omer-nachman/runlab-action) runs
+it in ~5 lines of workflow YAML.
 
-1. Commit the spec to your default branch as `.runlab/verdict.yml`:
+1. Commit `.runlab/verdict.yml` to your default branch:
 
    ```yaml
-   paths: ["train/**", "configs/**"]   # other changes need no verdict
+   paths: ["train/**", "configs/**"]   # other changes get a neutral check
    project: my-model
    checks:
-     - a: "pr-{pr}-{sha7}"             # this pull request's seeds
-       b: "base-{pr}-{sha7}"           # the base branch's seeds, from the same job
+     - a: "pr-{pr}-{sha7}"             # this PR's seeds
+       b: "base-{pr}-{sha7}"           # base branch's seeds, from the same job
        metric: val_acc
        expect: better
    ```
 
-2. In the job, train both arms' seeds (each prints `RESULT:` lines with `seed=`), then:
+2. Train both arms in CI (printing `RESULT:` lines with `seed=`), then run:
 
    ```bash
-   pip install "runlab-client[yaml]"
+   pip install -U "runlab-client[yaml]"
    runlab verdict --post \
      --results "out/pr/*.txt --arm pr-{pr}-{sha7}" \
      --results "out/base/*.txt --arm base-{pr}-{sha7}"
    ```
 
-Keyless: give the job `permissions: id-token: write` and set no `RUNLAB_TOKEN`. The client
-then signs in with the short-lived OIDC token GitHub gives the job, minted for your RunLab URL
-only, and RunLab accepts it as the RunLab user bound to the repository owner's GitHub account
-(the one `runlab login` signed in), for the calls `runlab verdict` makes only, at most at role
-`agent`. Nothing to store, leak or rotate. An organization's repository sets `RUNLAB_TOKEN`
-from a secret instead.
+**Keyless in GitHub Actions:** grant `permissions: id-token: write` and omit `RUNLAB_TOKEN`. The
+client signs in with GitHub's short-lived OIDC token as the RunLab user bound to the repository
+owner's GitHub login (scoped to `runlab verdict` calls only, at most role `agent`). Organization
+repos set `RUNLAB_TOKEN` from a secret instead; fork PRs receive no token or verdict.
 
-It records the `RESULT:` lines of each file (other lines are skipped; `--arm` renames their
-experiment, `--project` picks the project when the spec has several), compares each row and
-writes the table to the job summary; `--post` also writes a check run named `runlab verdict`
-and one pull-request comment, updated on each push. `{pr}`, `{sha}`, `{sha7}` and `{branch}`
-are filled in: with `{sha7}` every push gets its own arms, so each pair is compared once (a
-second look at a pair warns `peeking`).
+The spec is read from the PR's **base** commit so a PR cannot loosen its own bar; `{sha7}` gives
+each push fresh arm names to avoid `peeking`; and `refused`, `insufficient` (< 2 seeds), and
+unknown spec keys always fail. Note that the check is only as trustworthy as the CI job that trains
+the seeds.
+
+<details>
+<summary>Spec keys, flags, and exit codes</summary>
+
+`runlab verdict` writes a table to the job summary; `--post` also updates a `runlab verdict` check
+run and one PR comment. Use `--spec-from head` to test a spec before merging. Placeholders `{pr}`,
+`{sha}`, `{sha7}`, and `{branch}` expand in arm names and `--results` specs (which also accept
+`--project P` and `--arm A`). JSON specs work without the `[yaml]` extra.
 
 | Spec key | Default | Meaning |
 |---|---|---|
-| `paths` | every path | globs: `*` within a folder, `**` across folders, `dir/` everything under it. A pull request that changes none gets a neutral check and records nothing. |
-| `project` | none | the project of every row that names none |
-| `a`, `b` | required | the change's arm and the baseline's |
-| `metric` | required | the metric to test |
-| `expect` | `better` | `better` passes on `a_better`; `not_worse` also on `equivalent` or `non_inferior` and needs `margin`; `different` on `a_better` or `b_better` |
-| `margin` | none | the smallest difference that matters, in the metric's units |
-| `better` | `auto` | `higher`, `lower`, or `auto` from the metric's name |
-| `alpha` | 0.05 | the test's level; the interval is 1 − alpha (95 %) |
-| `missing` | `failure` | the row's result when an arm has no results yet: `failure` or `neutral` |
+| `paths` | all paths | Globs (`*`, `**`, `dir/`). PRs touching none get a neutral check and record nothing. |
+| `project` | none | Default project for rows that omit `project`. |
+| `a`, `b` | required | Treatment and baseline arm names. |
+| `metric` | required | Metric to compare. |
+| `expect` | `better` | `better` (`a_better`), `not_worse` (`a_better`/`equivalent`/`non_inferior`, needs `margin`), or `different` (`a_better`/`b_better`). |
+| `margin` | none | Smallest difference that matters, in metric units. |
+| `better` | `auto` | `higher`, `lower`, or `auto`. |
+| `alpha` | `0.05` | Significance level (CI is `1 − alpha`). |
+| `missing` | `failure` | Result when an arm has no results yet: `failure` or `neutral`. |
 
-What keeps the check honest:
+Exit codes: `0` every row met `expect` (or no verdict needed), `4` a row failed, `2` spec, results
+file, RunLab, or GitHub error.
 
-- The spec is read from the pull request's **base** commit, so a pull request cannot loosen
-  the test it is judged by. One that adds or changes the spec is judged by the old one, or
-  gets a neutral check when there was none.
-- `refused` always fails, naming the check that refused and why; `insufficient` (fewer than
-  2 seeds in an arm) fails too, whatever the row expects.
-- An unknown key in the spec is an error, so a typo never turns a check off.
+</details>
 
-Limits: the pull request's own job runs the seeds, so the check is only as trustworthy as
-that job. Pull requests from forks get no token or secrets in GitHub Actions, so they get no
-verdict.
+## Reference
 
-| Exit status | Meaning |
-|---|---|
-| 0 | every row met its `expect`, or no verdict was needed |
-| 4 | a row failed |
-| 2 | the spec, a results file, RunLab or GitHub stopped the check |
+### CLI commands
 
-Without `--post` it only prints the table and writes the job summary. `--spec-from head` reads
-the checked-out spec instead, to try one out. The spec may be JSON when PyYAML is not
-installed.
-
-## Errors
-
-Every failure raises `RunLabError` with:
-
-- `.status`: the HTTP status, or 0 when RunLab cannot be reached;
-- `.message`: RunLab's `error` text;
-- `.request_id`: quote it when reporting a problem.
-
-| Status | Meaning |
-|---|---|
-| 400 | Bad input or a refused action. The message says what to fix; an unknown arm, metric or project names the closest match. |
-| 401 | Missing or wrong token; for a keyless GitHub Actions job the message says why (e.g. the repository's owner has not signed in to RunLab). |
-| 403 | This key may not do this; the message says why. |
-| 404 | No such verdict or study. |
-| 413 | Body over 64 KiB; send results in several calls. |
-
-The client retries 3 times on connection errors and on 429, 502, 503 and 504, waiting what the
-`Retry-After` header asks (at most 60 s), else 0.5, 1 and 2 s. It retries reads and the writes
-RunLab stores only once (`plan`, `record` / `result`, `compare`, `work`), so a dropped
-connection at the end of a training job does not lose its results. Starting a study is never
-retried: a repeat would start a second one.
-
-## Client reference
-
-`RunLab(url=None, token=None, *, timeout=30, retries=3, backoff_s=0.5)`. Every method returns
-the decoded JSON of one operation in
-[openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json).
-With no arguments it uses your sign-in; in CI, set `RUNLAB_TOKEN` instead, or, in a GitHub
-Actions job with `id-token: write`, nothing (keyless, for `runlab verdict`).
-
-| Method | Operation | Returns |
-|---|---|---|
-| `me()` | `getMe` | `name`, `role` |
-| `plan(project, a, b, metric, hypothesis, n_max, **options)` | `registerPlan` | `plan`, `power_check`, `text`. Options: `better`, `alpha`, `n_min`, `stopping`, `scale`, `amend`. |
-| `record(project, results)` | `recordResults` | `stored`, `already` |
-| `result(project, arm, *, seed=None, params=None, **metrics)` | `recordResults` | one line per metric, in one call |
-| `compare(project, a, b, metric, **options)` | `compareArms` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `text`. Options: `better`, `alpha`, `margin`. |
-| `verdicts(project="", limit=50, recheck=False)` | `listVerdicts` | `verdicts`, `stale`, and `recheck` when asked |
-| `verdict(id)` | `getVerdict` | `seeds`, `check`, `now` |
-| `report(project, *, arm="", metric="", q=0.05)` | `getResearchReport` | `claims`, the counts per status, `text` |
-| `start_study(project, command, a, b, metric, max_usd, *, params=None, arm_params=None)` | `startStudy` | the study |
-| `study(id)`, `studies(project="", limit=50)`, `wait_study(id, timeout, poll_s)` | `getStudy`, `listStudies` | the study, or a list of studies |
-| `start_worker_study(project, a, b, metric, max_usd, usd_per_hour, *, params=None, arm_params=None)` | `startStudy` | the study (`mode: worker`) |
-| `work(id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | `workOnStudy` | `study`, `pair` (`seed`, `arms`, `params`) or null, `retry_after_s` |
-| `run_worker(id, cmd, *, worker=None, cwd=None, timeout=None, lease_s=None, log=None)` | `workOnStudy` | the ended study, after running its pairs here |
-| `result_line(arm, metric, value, *, seed=None, **params)` | none | one `RESULT:` line, for `record()` |
-| `login(url=None, *, browser=True, host=None, show=None)` | none | `user`, `role`, `url`, after you approve; saves the key |
-| `saved_login()`, `config_dir()` | none | `(url, key)` saved here, and where it is kept |
+All commands also run as `runlab-client` or `python -m runlab_client`.
 
 | Command | What it does |
 |---|---|
-| `runlab demo [--project P] [--url URL] [--no-browser]` | Sign in if needed, then plan, record 10 simulated seeds per arm, compare and report, in project `runlab-demo`. |
-| `runlab login [--url URL] [--no-browser]` | Sign in with GitHub. |
-| `runlab login --rotate` | Replace the key this machine uses with a new one; the old one stops working at once. |
-| `runlab whoami [--url URL] [--keys]` | Who you are signed in as; `--keys` also lists your live API keys, this machine's marked `*`. |
-| `runlab logout [--key ID \| --all]` | Sign out. `--key ID` revokes one key instead (a lost laptop's, as `whoami --keys` lists them); `--all` revokes every key and ends every web sign-in. |
-| `runlab worker ...` | Run a study's seed pairs here (see above). |
-| `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record RESULT lines, compare the spec's arms, pass or fail as a pull-request check (see above). |
-| `runlab --version` | The client's version. |
+| `runlab demo [--project P] [--url URL] [--no-browser]` | Sign in if needed, then run a 10-seed simulated comparison in `runlab-demo`. |
+| `runlab login [--url URL] [--no-browser]` | Sign in with GitHub and save a key on this machine. |
+| `runlab login --rotate` | Replace this machine's key; the old key stops working at once. |
+| `runlab whoami [--url URL] [--keys]` | Show your signed-in identity; `--keys` lists live keys (`*` = this machine). |
+| `runlab logout [--key ID \| --all]` | Sign out here, revoke one key (`--key ID`), or revoke all keys and web sessions (`--all`). |
+| `runlab worker ...` | Run a sequential study's seed pairs on this machine. |
+| `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record results, compare spec arms, and pass or fail a PR check. |
+| `runlab --version` | Print the installed version. |
+
+### Python client
+
+`RunLab(url=None, token=None, *, timeout=30, retries=3, backoff_s=0.5)` — with no arguments, reads
+`RUNLAB_TOKEN` / `RUNLAB_URL`, else saved `runlab login` credentials, else GitHub Actions OIDC.
+Each method returns the decoded JSON of one operation in
+[openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json).
+
+| `RunLab` method | Returns / notes |
+|---|---|
+| `me()` | `name`, `role` |
+| `plan(project, a, b, metric, hypothesis, n_max, **options)` | `plan`, `power_check`, `text` (options: `better`, `alpha`, `n_min`, `stopping`, `scale`, `amend`) |
+| `result(project, arm, *, seed=None, params=None, **metrics)` | `stored`, `already` (one `RESULT:` line per metric) |
+| `record(project, results)` | `stored`, `already` (string or list of `RESULT:` lines) |
+| `compare(project, a, b, metric, **options)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `text` (options: `better`, `alpha`, `margin`) |
+| `report(project, *, arm="", metric="", q=0.05)` | `claims`, counts per status, `text` |
+| `verdicts(project="", limit=50, recheck=False)` | `verdicts`, `stale`, and `recheck` when requested |
+| `verdict(id)` | Full verdict: `seeds`, `check`, `now` |
+| `start_worker_study(project, a, b, metric, max_usd, usd_per_hour, *, params=None, arm_params=None)` | Worker study (`mode: worker`) |
+| `run_worker(id, cmd, *, worker=None, cwd=None, timeout=None, lease_s=None, log=None)` | Runs seed pairs locally until ended; returns the study |
+| `work(id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |
+| `start_study(project, command, a, b, metric, max_usd, *, params=None, arm_params=None)` | Hosted study |
+| `study(id)`, `studies(project="", limit=50)`, `wait_study(id, timeout=86400, poll_s=30)` | One study, list of studies, or poll until ended |
+
+Module-level helpers (`from runlab_client import ...`): `result_line(arm, metric, value, *, seed=None, **params)`
+builds one `RESULT:` line; `login(url=None, *, browser=True, host=None, show=None)` runs the
+interactive login flow and saves the key; `saved_login()` and `config_dir()` inspect the saved
+`(url, key)` and its directory.
+
+### Errors and retries
+
+Failures raise `RunLabError` with `.status` (HTTP code, or `0` if unreachable), `.message`, and
+`.request_id` (quote it when reporting an issue): `400` bad input or refused action (suggests close
+matches for typos), `401` missing/invalid token, `403` role too low, `404` unknown verdict or study
+id, `413` body too large (split large result batches across calls).
+
+Reads and idempotent writes (`plan`, `record`/`result`, `compare`, `work`) retry up to 3 times on
+connection errors and 429/502/503/504, respecting `Retry-After` (up to 60 s) or backing off 0.5,
+1, and 2 s. `start_study` and `start_worker_study` are never retried.
 
 ## Coding agents
 
-[AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md)
-is the short version for Claude Code, Codex and other agents.
-[llms.txt](https://github.com/omer-nachman/runlab-python/blob/main/llms.txt) indexes this repo for LLM tools.
+[AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md) is the short guide
+for Claude Code, Codex, and other coding agents.
+[llms.txt](https://github.com/omer-nachman/runlab-python/blob/main/llms.txt) indexes this repo for
+LLM tools.
 
 ## Versioning and 1.0
 
-[Semantic versioning](https://semver.org/). In 0.x a minor version (0.3 → 0.4) may break
-something, and CHANGELOG.md says what and how to move; a patch (0.3.2 → 0.3.3) never does.
-Pin `runlab-client~=0.4.0` to take fixes only. 1.0 comes once all of these hold:
+`runlab-client` is in **public preview (0.x)** and follows
+[semantic versioning](https://semver.org/): minor releases (`0.4 → 0.5`) may include breaking
+changes (listed first in
+[CHANGELOG.md](https://github.com/omer-nachman/runlab-python/blob/main/CHANGELOG.md)); patch
+releases never do. Pin `runlab-client~=0.4.0` to take fixes only.
 
-| Criterion | Threshold |
-|---|---|
-| Breaking API or CLI changes | none for 8 weeks |
-| RunLab uptime | ≥ 99.5 % over 30 days |
-| Known limits | each one fixed, or flagged in the verdict's `warnings` |
+1.0 ships once all of these hold: no breaking API or CLI changes for 8 weeks, RunLab uptime
+≥ 99.5% over 30 days, and every [known limit](#known-limits) fixed or flagged in `warnings`. From
+1.0 onward, breaking changes require a new major version with at least 3 months of deprecation
+warnings.
 
-From 1.0 on, a breaking change needs a new major version and the old behaviour keeps working,
-with a deprecation warning, for at least 3 months.
+## Support & license
 
-## Support
-
-Questions and bug reports: [GitHub Issues](https://github.com/omer-nachman/runlab-python/issues).
-
-## License
-
-MIT ([LICENSE](https://github.com/omer-nachman/runlab-python/blob/main/LICENSE)).
+Questions and bug reports:
+[GitHub Issues](https://github.com/omer-nachman/runlab-python/issues).
+Licensed under MIT ([LICENSE](https://github.com/omer-nachman/runlab-python/blob/main/LICENSE)).
