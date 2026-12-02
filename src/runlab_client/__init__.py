@@ -61,7 +61,7 @@ from pathlib import Path
 from typing import Any
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.2"
+__version__ = "0.4.3"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -291,6 +291,30 @@ class RunLab:
         comparisons (false discovery rate `q`, Benjamini-Hochberg)."""
         return self.request("GET", "/research/report", params={
             "project": project, "arm": arm or None, "metric": metric or None, "q": q})
+
+    # ---------------------------------------------------- repository links
+
+    def link(self, repo: str, projects: str | list[str] | None = None, *,
+             replace: bool = False) -> dict[str, Any]:
+        """Link the GitHub repository `repo` (`owner/name`) to your projects, so the RunLab
+        GitHub App checks its pull requests from your results. `projects`: names or globs of
+        your projects its checks may read (default every one). Needs full control of the
+        repository on GitHub (its top role); `replace=True` takes over another user's link.
+        Returns `id`, `repo`, `projects`, `replaced`."""
+        body: dict[str, Any] = {"repo": repo}
+        if projects is not None:
+            body["projects"] = projects
+        if replace:
+            body["replace"] = True
+        return self.request("POST", "/integrations/github/links", body, retry=True)
+
+    def links(self) -> list[dict[str, Any]]:
+        """Your repository links, newest first (a repository you own needs none)."""
+        return self.request("GET", "/integrations/github/links")["links"]
+
+    def unlink(self, link_id: int) -> dict[str, Any]:
+        """Remove one of your links by its id. Returns `unlinked`."""
+        return self.request("POST", f"/integrations/github/links/{int(link_id)}/unlink", {})
 
     # ----------------------------------------------------------- seed studies
 
@@ -796,6 +820,36 @@ def _cmd_logout(args: Any) -> int:
     return 0
 
 
+def _cmd_link(args: Any) -> int:
+    rl = RunLab(args.url)
+    try:
+        if args.command == "link" and args.repo:
+            out = rl.link(args.repo, args.project or None, replace=args.replace)
+            how = "took over another user's link of" if out["replaced"] else "linked"
+            print(f"{how} {out['repo']} to your projects {', '.join(out['projects'])}: its pull "
+                  "requests get the `runlab verdict` check")
+            return 0
+        mine = rl.links()
+        if args.command == "link":
+            for x in mine:
+                print(f"{x['repo']}  projects {', '.join(x['projects'])}")
+            if not mine:
+                print(f"no links: `{args.prog} link owner/name` adds one (a repository you own "
+                      "needs none)")
+            return 0
+        found = [x for x in mine if x["repo"] == args.repo.strip().lower()]
+        if not found:
+            print(f"error: no link of yours for {args.repo}", file=sys.stderr)
+            return 1
+        rl.unlink(found[0]["id"])
+        print(f"unlinked {found[0]['repo']}")
+        return 0
+    except RunLabError as exc:
+        hint = f": run `{args.prog} login`" if exc.status == 401 else ""
+        print(f"error: {exc}{hint}", file=sys.stderr)
+        return 1
+
+
 DEMO_SEEDS = 10
 QUICKSTART = ("https://github.com/omer-nachman/runlab-python/blob/main/examples/"
               "quickstart.py")
@@ -857,7 +911,7 @@ def _cmd_demo(args: Any) -> int:
 # ---------------------------------------------------------------- command line
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
-    """`runlab login | whoami | logout | worker ...` (see the module doc); also installed as
+    """`runlab login | whoami | logout | link | unlink | worker ...` (see the module doc); also installed as
     `runlab-client`, and run by `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
     so following it reaches this client and not another `runlab` on PATH."""
@@ -897,6 +951,19 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     dm.add_argument("--url", help="your RunLab URL (default: env RUNLAB_URL, else the one you "
                     f"logged in to, else {DEFAULT_URL})")
     dm.add_argument("--no-browser", action="store_true", help="only print the sign-in link")
+    ln = sub.add_parser("link", help="link a GitHub repository to your projects, or list "
+                        "your links", description="Link a repository the RunLab GitHub App is "
+                        "installed on, so its pull requests get the `runlab verdict` check from "
+                        "your results. Needs full control of the repository on GitHub (its top "
+                        "role). With no repository: list your links.")
+    ln.add_argument("repo", nargs="?", help="owner/name")
+    ln.add_argument("--project", action="append", metavar="NAME_OR_GLOB",
+                    help="a project its checks may read (repeatable; default every one)")
+    ln.add_argument("--replace", action="store_true", help="take over another user's link")
+    ln.add_argument("--url", help="your RunLab URL (default: the one you logged in to)")
+    ul = sub.add_parser("unlink", help="remove your link of a GitHub repository")
+    ul.add_argument("repo", help="owner/name")
+    ul.add_argument("--url", help="your RunLab URL (default: the one you logged in to)")
     w = sub.add_parser("worker", help="run a study's seed pairs on this machine",
                        description="Run seed pairs of a planned comparison here and post the "
                        "numbers to RunLab until its sequential test decides, n_max seeds ran "
@@ -933,7 +1000,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         return verdict.run(args)
     if args.command != "worker":
         return {"login": _cmd_login, "whoami": _cmd_whoami, "logout": _cmd_logout,
-                "demo": _cmd_demo}[args.command](args)
+                "demo": _cmd_demo, "link": _cmd_link, "unlink": _cmd_link}[args.command](args)
     try:
         rl = RunLab(args.url, args.token)
         sid = args.study

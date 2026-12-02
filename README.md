@@ -287,6 +287,32 @@ file, RunLab, or GitHub error.
 
 </details>
 
+### Without a workflow: the RunLab GitHub App
+
+When your RunLab has a GitHub App and it is installed on the repository, the App posts the same
+`runlab verdict` check on each pull request with no workflow: from the spec on the base branch
+and the results you record (`record()`, `result()` or `runlab worker`, from wherever you
+train). Link the repository to your projects once:
+
+```bash
+pip install -U runlab-client
+runlab login                       # sign in with GitHub
+runlab link acme/resnet            # every project of yours; or --project "resnet-*"
+```
+
+- A repository owned by your own GitHub account needs no link: signing in links it.
+- An organization's repository is linked by someone with full control of it on GitHub (its top
+  role, the one that changes its settings). RunLab asks GitHub, as the App, whether the App is
+  installed on it and whether your GitHub account has that role: nothing to store or rotate.
+- The check reads only your projects: `project: my-model` in the spec is your `my-model`, and
+  a row naming a project outside the link fails as not granted, without reading it. The check
+  and the comment show your project names as you wrote them.
+- One link per repository: linking it again changes its projects; another user's link stays
+  unless you pass `--replace` (after the same check).
+- `runlab link` with no repository lists your links; `runlab unlink acme/resnet` removes one.
+  An unlinked repository's pull requests get a neutral "Not set up" check with these steps;
+  it never blocks a merge.
+
 ## Reference
 
 ### CLI commands
@@ -302,6 +328,8 @@ All commands also run as `runlab-client` or `python -m runlab_client`.
 | `runlab logout [--key ID \| --all]` | Sign out here, revoke one key (`--key ID`), or revoke all keys and web sessions (`--all`). |
 | `runlab worker ...` | Run a sequential study's seed pairs on this machine. |
 | `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record results, compare spec arms, and pass or fail a PR check. |
+| `runlab link [owner/name] [--project P]... [--replace]` | Link a repository to your projects for the GitHub App's check (see above); with none, list your links. |
+| `runlab unlink owner/name` | Remove your link of a repository. |
 | `runlab --version` | Print the installed version. |
 
 ### Python client
@@ -326,6 +354,8 @@ Each method returns the decoded JSON of one operation in
 | `work(id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |
 | `start_study(project, command, a, b, metric, max_usd, *, params=None, arm_params=None)` | Hosted study |
 | `study(id)`, `studies(project="", limit=50)`, `wait_study(id, timeout=86400, poll_s=30)` | One study, list of studies, or poll until ended |
+| `link(repo, projects=None, *, replace=False)` | `id`, `repo`, `projects`, `replaced` |
+| `links()`, `unlink(id)` | a list of your links; `unlinked` |
 
 Module-level helpers (`from runlab_client import ...`): `result_line(arm, metric, value, *, seed=None, **params)`
 builds one `RESULT:` line; `login(url=None, *, browser=True, host=None, show=None)` runs the

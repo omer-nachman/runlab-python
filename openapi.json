@@ -42,6 +42,10 @@
     {
       "name": "studies",
       "description": "Let RunLab run the seeds of a planned comparison under a dollar cap."
+    },
+    {
+      "name": "repositories",
+      "description": "Link a GitHub repository so the RunLab GitHub App checks its pull requests."
     }
   ],
   "paths": {
@@ -1788,6 +1792,339 @@
                 "schema": {
                   "$ref": "#/components/schemas/Error"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/github/links": {
+      "post": {
+        "operationId": "linkRepository",
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Link a GitHub repository to your projects",
+        "description": "Links a GitHub repository to your projects, so the RunLab GitHub App posts the\n`runlab verdict` check on its pull requests from your results and the spec on their\nbase branch. RunLab asks GitHub, as the App, whether the App is installed on the\nrepository and whether the GitHub user you signed in with has full control of it\n(GitHub's top repository role, the one that can change its settings). Nothing to store\nor rotate. A repository you own needs no link: it links itself once you have signed in\nwith GitHub.\n\nThe check reads only your projects: a project name in the spec is one of yours, and\n`projects` narrows which (default `*`, every one). One link per repository: linking it\nagain changes its projects; another user's link is refused (`reason: taken`) unless\n`replace` is set, which takes the link over after the same check. A refusal is a 400\nwhose `reason` names the check that failed, e.g. `not_installed` or `taken`.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "repo",
+                    "projects",
+                    "replaced"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "description": "The link's id, for unlinkRepository."
+                    },
+                    "repo": {
+                      "type": "string",
+                      "description": "`owner/name`, as GitHub spells it, lowercased."
+                    },
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "replaced": {
+                      "type": "boolean",
+                      "description": "Whether it took over another user's link."
+                    }
+                  }
+                },
+                "example": {
+                  "id": 3,
+                  "repo": "acme/resnet",
+                  "projects": [
+                    "resnet-*"
+                  ],
+                  "replaced": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "The repository, `owner/name`."
+                  },
+                  "projects": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "description": "Names or globs (`*`, `?`, `[...]`) of your projects its checks may read; default every one."
+                  },
+                  "replace": {
+                    "type": "boolean",
+                    "description": "Take over another user's link of this repository."
+                  }
+                },
+                "required": [
+                  "repo"
+                ]
+              },
+              "example": {
+                "repo": "acme/resnet",
+                "projects": [
+                  "resnet-*"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listRepositoryLinks",
+        "tags": [
+          "repositories"
+        ],
+        "summary": "List your repository links",
+        "description": "Your links, newest first. A repository you own is linked without one, so it is not listed.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "links"
+                  ],
+                  "properties": {
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "repo",
+                          "projects",
+                          "created_at"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "repo": {
+                            "type": "string"
+                          },
+                          "projects": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "created_at": {
+                            "type": "number",
+                            "description": "Unix time."
+                          },
+                          "updated_at": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "Unix time of the last change, null if none."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "links": [
+                    {
+                      "id": 3,
+                      "repo": "acme/resnet",
+                      "projects": [
+                        "resnet-*"
+                      ],
+                      "created_at": 1764000000.0,
+                      "updated_at": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/github/links/{id}/unlink": {
+      "post": {
+        "operationId": "unlinkRepository",
+        "tags": [
+          "repositories"
+        ],
+        "summary": "Remove a repository link",
+        "description": "Removes one of your links; the repository's pull requests then get no verdict check from your projects. Another user's link id is a 404, the same as one that does not exist.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The link id, from linkRepository or listRepositoryLinks.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "unlinked"
+                  ],
+                  "properties": {
+                    "unlinked": {
+                      "type": "integer",
+                      "description": "The id removed."
+                    }
+                  }
+                },
+                "example": {
+                  "unlinked": 3
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
               }
             }
           }

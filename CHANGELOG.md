@@ -4,6 +4,16 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.3 (2026-12-02)
+
+### Added
+- `runlab link owner/name` (and `RunLab.link`, `links`, `unlink`; `runlab unlink`): link a
+  GitHub repository to your projects so the RunLab GitHub App posts the `runlab verdict` check
+  on its pull requests, with no workflow. Linking needs full control of the repository on
+  GitHub, which RunLab checks through the App; a repository of your own GitHub account links
+  itself when you sign in. New operations `linkRepository`, `listRepositoryLinks` and
+  `unlinkRepository` in openapi.json.
+
 ## 0.4.2 (2026-12-01)
 
 ### Changed
