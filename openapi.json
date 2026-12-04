@@ -781,7 +781,7 @@
           "comparisons"
         ],
         "summary": "Compare two eval runs item by item",
-        "description": "Tests eval run `a` against eval run `b` on the items both scored, one row per (task,\nmetric) the two share. Scores are paired by item: with 0/1 scores it is McNemar's exact\ntest on the items only one run got right, with a Newcombe 95 % interval; otherwise a\npaired t-test on the per-item differences a − b (cluster-robust when rows name a\n`cluster`). Repeats of an item (`seed`) are averaged first. p-values are Holm-adjusted\nacross rows.\n\nThe overall `verdict` is `a_better` or `b_better` when every significant row favours that\nrun, `mixed` when significant rows disagree, `no_detectable_difference` when no row is\nsignificant, and `insufficient` when no row could be tested (fewer than 2 shared items).\nRows scored by an LLM judge (`judge`) are refused when that judge's agreement with human\nlabels, recorded for this project, is below the floor (verdict `refused`, the reason in\n`text`). The items themselves are not stored.\n\nSend each run's results inline: the 64 KiB body holds about 1,100 items a run as\n`{item, value}`, about 430 when every row also names `task` and `metric`.\n\nRole: agent or above.",
+        "description": "Tests eval run `a` against eval run `b` on the items both scored, one row per (task,\nmetric) the two share. Scores are paired by item: with 0/1 scores it is McNemar's exact\ntest on the items only one run got right, with a Newcombe 95 % interval; otherwise a\npaired t-test on the per-item differences a − b (cluster-robust when rows name a\n`cluster`). Repeats of an item (`seed`) are averaged first. p-values are Holm-adjusted\nacross rows.\n\nThe overall `verdict` is `a_better` or `b_better` when every significant row favours that\nrun, `mixed` when significant rows disagree, `no_detectable_difference` when no row is\nsignificant, and `insufficient` when no row could be tested (fewer than 2 shared items).\nRows scored by an LLM judge (`judge`) are refused when that judge's agreement with human\nlabels, recorded for this project, is below the floor (verdict `refused`, the reason in\n`text`). The items themselves are not stored.\n\nSend each run's results inline: the 64 KiB body holds about 1,100 items a run as\n`{item, value}`, about 430 when every row also names `task` and `metric`.\n\nRuns from an eval platform go in as the platform returns them, with `source`:\n`braintrust` (an experiment's fetched records; items paired by input and expected output,\neach entry of `scores` a metric), `langfuse` (an experiment's items with their scores;\npaired by dataset item; scores Langfuse's own LLM-as-a-judge wrote count as judged) or\n`langsmith` (an experiment's root runs, each with its `feedback`; paired by dataset\nexample). Trim inputs and outputs from the records to fit more items in the body.\n\nRole: agent or above.",
         "x-runlab-role": "agent",
         "parameters": [],
         "responses": {
@@ -1093,55 +1093,63 @@
                   "a": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "item": {
-                          "type": [
-                            "string",
-                            "integer"
-                          ],
-                          "minLength": 1,
-                          "description": "The question's id; arms a and b are paired on it."
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "item": {
+                              "type": [
+                                "string",
+                                "integer"
+                              ],
+                              "minLength": 1,
+                              "description": "The question's id; arms a and b are paired on it."
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "boolean",
+                                "string"
+                              ],
+                              "description": "Its score: a number, true / false, or C / I / yes / no."
+                            },
+                            "task": {
+                              "type": "string",
+                              "description": "Benchmark or task (default `task`)."
+                            },
+                            "metric": {
+                              "type": "string",
+                              "description": "Metric name (default `value`)."
+                            },
+                            "cluster": {
+                              "type": "string",
+                              "description": "Items sharing a cluster (a passage, a document) are tested as one unit."
+                            },
+                            "seed": {
+                              "type": [
+                                "string",
+                                "integer"
+                              ],
+                              "description": "Repeat of the item (sampling seed, epoch); repeats are averaged per item."
+                            },
+                            "fmt": {
+                              "type": "string",
+                              "description": "Prompt format it was asked in."
+                            },
+                            "judge": {
+                              "type": "string",
+                              "description": "Model that scored it, when an LLM judge did."
+                            }
+                          },
+                          "required": [
+                            "item",
+                            "value"
+                          ]
                         },
-                        "value": {
-                          "type": [
-                            "number",
-                            "boolean",
-                            "string"
-                          ],
-                          "description": "Its score: a number, true / false, or C / I / yes / no."
-                        },
-                        "task": {
-                          "type": "string",
-                          "description": "Benchmark or task (default `task`)."
-                        },
-                        "metric": {
-                          "type": "string",
-                          "description": "Metric name (default `value`)."
-                        },
-                        "cluster": {
-                          "type": "string",
-                          "description": "Items sharing a cluster (a passage, a document) are tested as one unit."
-                        },
-                        "seed": {
-                          "type": [
-                            "string",
-                            "integer"
-                          ],
-                          "description": "Repeat of the item (sampling seed, epoch); repeats are averaged per item."
-                        },
-                        "fmt": {
-                          "type": "string",
-                          "description": "Prompt format it was asked in."
-                        },
-                        "judge": {
-                          "type": "string",
-                          "description": "Model that scored it, when an LLM judge did."
+                        {
+                          "type": "object",
+                          "description": "With `source` braintrust, langfuse or langsmith: one record of an experiment, as that platform returns it."
                         }
-                      },
-                      "required": [
-                        "item",
-                        "value"
                       ]
                     },
                     "minItems": 1,
@@ -1150,59 +1158,77 @@
                   "b": {
                     "type": "array",
                     "items": {
-                      "type": "object",
-                      "properties": {
-                        "item": {
-                          "type": [
-                            "string",
-                            "integer"
-                          ],
-                          "minLength": 1,
-                          "description": "The question's id; arms a and b are paired on it."
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "item": {
+                              "type": [
+                                "string",
+                                "integer"
+                              ],
+                              "minLength": 1,
+                              "description": "The question's id; arms a and b are paired on it."
+                            },
+                            "value": {
+                              "type": [
+                                "number",
+                                "boolean",
+                                "string"
+                              ],
+                              "description": "Its score: a number, true / false, or C / I / yes / no."
+                            },
+                            "task": {
+                              "type": "string",
+                              "description": "Benchmark or task (default `task`)."
+                            },
+                            "metric": {
+                              "type": "string",
+                              "description": "Metric name (default `value`)."
+                            },
+                            "cluster": {
+                              "type": "string",
+                              "description": "Items sharing a cluster (a passage, a document) are tested as one unit."
+                            },
+                            "seed": {
+                              "type": [
+                                "string",
+                                "integer"
+                              ],
+                              "description": "Repeat of the item (sampling seed, epoch); repeats are averaged per item."
+                            },
+                            "fmt": {
+                              "type": "string",
+                              "description": "Prompt format it was asked in."
+                            },
+                            "judge": {
+                              "type": "string",
+                              "description": "Model that scored it, when an LLM judge did."
+                            }
+                          },
+                          "required": [
+                            "item",
+                            "value"
+                          ]
                         },
-                        "value": {
-                          "type": [
-                            "number",
-                            "boolean",
-                            "string"
-                          ],
-                          "description": "Its score: a number, true / false, or C / I / yes / no."
-                        },
-                        "task": {
-                          "type": "string",
-                          "description": "Benchmark or task (default `task`)."
-                        },
-                        "metric": {
-                          "type": "string",
-                          "description": "Metric name (default `value`)."
-                        },
-                        "cluster": {
-                          "type": "string",
-                          "description": "Items sharing a cluster (a passage, a document) are tested as one unit."
-                        },
-                        "seed": {
-                          "type": [
-                            "string",
-                            "integer"
-                          ],
-                          "description": "Repeat of the item (sampling seed, epoch); repeats are averaged per item."
-                        },
-                        "fmt": {
-                          "type": "string",
-                          "description": "Prompt format it was asked in."
-                        },
-                        "judge": {
-                          "type": "string",
-                          "description": "Model that scored it, when an LLM judge did."
+                        {
+                          "type": "object",
+                          "description": "With `source` braintrust, langfuse or langsmith: one record of an experiment, as that platform returns it."
                         }
-                      },
-                      "required": [
-                        "item",
-                        "value"
                       ]
                     },
                     "minItems": 1,
                     "description": "The baseline run, in the same form."
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "items",
+                      "braintrust",
+                      "langfuse",
+                      "langsmith"
+                    ],
+                    "description": "`items` (default: rows as above), or `braintrust`, `langfuse` or `langsmith`: `a` and `b` are each one experiment's records as that platform returns them."
                   },
                   "alpha": {
                     "type": "number",
