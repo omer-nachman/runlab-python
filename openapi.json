@@ -774,6 +774,510 @@
         }
       }
     },
+    "/api/v1/research/evals/compare": {
+      "post": {
+        "operationId": "compareEvals",
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare two eval runs item by item",
+        "description": "Tests eval run `a` against eval run `b` on the items both scored, one row per (task,\nmetric) the two share. Scores are paired by item: with 0/1 scores it is McNemar's exact\ntest on the items only one run got right, with a Newcombe 95 % interval; otherwise a\npaired t-test on the per-item differences a − b (cluster-robust when rows name a\n`cluster`). Repeats of an item (`seed`) are averaged first. p-values are Holm-adjusted\nacross rows.\n\nThe overall `verdict` is `a_better` or `b_better` when every significant row favours that\nrun, `mixed` when significant rows disagree, `no_detectable_difference` when no row is\nsignificant, and `insufficient` when no row could be tested (fewer than 2 shared items).\nRows scored by an LLM judge (`judge`) are refused when that judge's agreement with human\nlabels, recorded for this project, is below the floor (verdict `refused`, the reason in\n`text`). The items themselves are not stored.\n\nSend each run's results inline: the 64 KiB body holds about 1,100 items a run as\n`{item, value}`, about 430 when every row also names `task` and `metric`.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "project",
+                    "verdict",
+                    "alpha",
+                    "better",
+                    "over",
+                    "tests",
+                    "rows",
+                    "only_a",
+                    "only_b",
+                    "text"
+                  ],
+                  "properties": {
+                    "project": {
+                      "type": "string"
+                    },
+                    "verdict": {
+                      "$ref": "#/components/schemas/EvalVerdictCode"
+                    },
+                    "alpha": {
+                      "type": "number"
+                    },
+                    "better": {
+                      "type": "string",
+                      "enum": [
+                        "higher",
+                        "lower"
+                      ]
+                    },
+                    "over": {
+                      "type": "string",
+                      "enum": [
+                        "items",
+                        "formats"
+                      ]
+                    },
+                    "tests": {
+                      "type": "integer",
+                      "description": "Rows tested (Holm adjusts across them)."
+                    },
+                    "rows": {
+                      "type": "array",
+                      "description": "One per (task, metric) both runs scored.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "task",
+                          "metric",
+                          "verdict",
+                          "ci",
+                          "p"
+                        ],
+                        "properties": {
+                          "task": {
+                            "type": "string"
+                          },
+                          "metric": {
+                            "type": "string"
+                          },
+                          "verdict": {
+                            "$ref": "#/components/schemas/EvalVerdictCode"
+                          },
+                          "n": {
+                            "type": "integer",
+                            "description": "Items both runs scored."
+                          },
+                          "mean_a": {
+                            "type": "number"
+                          },
+                          "mean_b": {
+                            "type": "number"
+                          },
+                          "diff": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "Mean of a − b over the shared items (positive: a scored higher)."
+                          },
+                          "ci": {
+                            "$ref": "#/components/schemas/CI"
+                          },
+                          "se": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "p": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "Two-sided p-value; null when no test ran."
+                          },
+                          "p_holm": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "`p` Holm-adjusted across rows; `significant` is p_holm < alpha."
+                          },
+                          "significant": {
+                            "type": "boolean"
+                          },
+                          "test": {
+                            "type": "string",
+                            "description": "`mcnemar` (0/1 scores), `t`, `cr1-t` (clustered) or `sign`."
+                          },
+                          "clusters": {
+                            "type": "integer",
+                            "description": "Independent units (items",
+                            "or clusters when given).": null
+                          },
+                          "seeds": {
+                            "type": "integer",
+                            "description": "Most repeats of one item."
+                          },
+                          "formats": {
+                            "type": "integer"
+                          },
+                          "only_a": {
+                            "type": "integer",
+                            "description": "Items only run a scored (not paired)."
+                          },
+                          "only_b": {
+                            "type": "integer",
+                            "description": "Items only run b scored."
+                          },
+                          "naive_p_holm": {
+                            "type": [
+                              "number",
+                              "null"
+                            ],
+                            "description": "An unpaired test over all rows",
+                            "for comparison.": null
+                          },
+                          "naive_significant": {
+                            "type": "boolean"
+                          },
+                          "change": {
+                            "type": "string",
+                            "enum": [
+                              "kept",
+                              "lost",
+                              "gained",
+                              "none"
+                            ],
+                            "description": "What pairing changed against the unpaired test: `lost` = a naive win pairing does not confirm."
+                          },
+                          "note": {
+                            "type": "string",
+                            "description": "Why no test ran."
+                          },
+                          "judge_gate": {
+                            "type": "object",
+                            "description": "On a judge-scored row: `state` (calibrated, unproven, below or no_calibration), `judge`, and its agreement with human labels (`kappa`, its lower bound `lower`, on `n` items)."
+                          }
+                        }
+                      }
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "only_a": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "task/metric pairs only run a scored."
+                    },
+                    "only_b": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "refused": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The judge-gate lines that refused."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The verdict table in words."
+                    }
+                  }
+                },
+                "example": {
+                  "project": "rag-eval",
+                  "verdict": "a_better",
+                  "alpha": 0.05,
+                  "better": "higher",
+                  "over": "items",
+                  "tests": 1,
+                  "rows": [
+                    {
+                      "task": "task",
+                      "metric": "value",
+                      "verdict": "a_better",
+                      "n": 1000,
+                      "mean_a": 0.718,
+                      "mean_b": 0.679,
+                      "diff": 0.039,
+                      "ci": [
+                        0.0139,
+                        0.064
+                      ],
+                      "se": 0.0128,
+                      "p": 0.00298,
+                      "p_holm": 0.00298,
+                      "significant": true,
+                      "test": "mcnemar",
+                      "clusters": 1000,
+                      "seeds": 1,
+                      "formats": 1,
+                      "only_a": 0,
+                      "only_b": 0,
+                      "naive_p_holm": 0.0573,
+                      "naive_significant": false,
+                      "change": "gained"
+                    }
+                  ],
+                  "findings": [],
+                  "only_a": [],
+                  "only_b": [],
+                  "refused": [],
+                  "text": "task  metric  n     G     A       B       A-B [CI]                      test     p_holm   naive   change\ntask  value   1000  1000  0.7180  0.6790  +0.0390 [+0.0139, +0.0640] *  mcnemar  0.00298  0.0573  gained\n1 tests, Holm-adjusted; * = p_holm < 0.05; G = independent clusters; naive = unpaired z over all rows\nitem-level vs naive: 0 naive win(s) not confirmed, 1 found only item-level"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "Your project name (case-insensitive); judge calibrations are looked up in it."
+                  },
+                  "a": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ],
+                          "minLength": 1,
+                          "description": "The question's id; arms a and b are paired on it."
+                        },
+                        "value": {
+                          "type": [
+                            "number",
+                            "boolean",
+                            "string"
+                          ],
+                          "description": "Its score: a number, true / false, or C / I / yes / no."
+                        },
+                        "task": {
+                          "type": "string",
+                          "description": "Benchmark or task (default `task`)."
+                        },
+                        "metric": {
+                          "type": "string",
+                          "description": "Metric name (default `value`)."
+                        },
+                        "cluster": {
+                          "type": "string",
+                          "description": "Items sharing a cluster (a passage, a document) are tested as one unit."
+                        },
+                        "seed": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ],
+                          "description": "Repeat of the item (sampling seed, epoch); repeats are averaged per item."
+                        },
+                        "fmt": {
+                          "type": "string",
+                          "description": "Prompt format it was asked in."
+                        },
+                        "judge": {
+                          "type": "string",
+                          "description": "Model that scored it, when an LLM judge did."
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "value"
+                      ]
+                    },
+                    "minItems": 1,
+                    "description": "The changed run: one row per scored answer, `{item, value}`; `value` is a number, true / false, or C / I (correct / incorrect). Optional per row: `task` (default `task`), `metric` (default `value`), `cluster` (items that share a passage or a prompt), `seed` (a repeat), `fmt` (the prompt format), `judge` (the model that scored it)."
+                  },
+                  "b": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "item": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ],
+                          "minLength": 1,
+                          "description": "The question's id; arms a and b are paired on it."
+                        },
+                        "value": {
+                          "type": [
+                            "number",
+                            "boolean",
+                            "string"
+                          ],
+                          "description": "Its score: a number, true / false, or C / I / yes / no."
+                        },
+                        "task": {
+                          "type": "string",
+                          "description": "Benchmark or task (default `task`)."
+                        },
+                        "metric": {
+                          "type": "string",
+                          "description": "Metric name (default `value`)."
+                        },
+                        "cluster": {
+                          "type": "string",
+                          "description": "Items sharing a cluster (a passage, a document) are tested as one unit."
+                        },
+                        "seed": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ],
+                          "description": "Repeat of the item (sampling seed, epoch); repeats are averaged per item."
+                        },
+                        "fmt": {
+                          "type": "string",
+                          "description": "Prompt format it was asked in."
+                        },
+                        "judge": {
+                          "type": "string",
+                          "description": "Model that scored it, when an LLM judge did."
+                        }
+                      },
+                      "required": [
+                        "item",
+                        "value"
+                      ]
+                    },
+                    "minItems": 1,
+                    "description": "The baseline run, in the same form."
+                  },
+                  "alpha": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "exclusiveMaximum": 1,
+                    "description": "Significance level (default 0.05)."
+                  },
+                  "better": {
+                    "type": "string",
+                    "enum": [
+                      "higher",
+                      "lower"
+                    ],
+                    "description": "`higher` (default) or `lower`: the direction that is an improvement."
+                  },
+                  "metrics": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "description": "Only these metrics (default: every metric both runs scored)."
+                  },
+                  "over": {
+                    "type": "string",
+                    "enum": [
+                      "items",
+                      "formats"
+                    ],
+                    "description": "`items` (default: the verdict holds for these items) or `formats` (it holds over new prompt formats; needs `fmt`)."
+                  }
+                },
+                "required": [
+                  "project",
+                  "a",
+                  "b"
+                ]
+              },
+              "example": {
+                "project": "rag-eval",
+                "a": [
+                  {
+                    "item": "q1",
+                    "value": 1
+                  },
+                  {
+                    "item": "q2",
+                    "value": 1
+                  },
+                  {
+                    "item": "q3",
+                    "value": 0
+                  }
+                ],
+                "b": [
+                  {
+                    "item": "q1",
+                    "value": 0
+                  },
+                  {
+                    "item": "q2",
+                    "value": 1
+                  },
+                  {
+                    "item": "q3",
+                    "value": 0
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/research/verdicts": {
       "get": {
         "operationId": "listVerdicts",
@@ -2191,6 +2695,18 @@
           "refused"
         ],
         "description": "`a_better` / `b_better`: p < alpha and the difference favours that arm (direction from\n`better`). `no_detectable_difference`: p >= alpha; not evidence that the arms are equal.\n`equivalent`: the CI lies inside ±`margin`. `non_inferior`: arm a is worse than b by\nless than `margin`. `insufficient`: fewer than 2 seeds in an arm, so no test. `refused`:\na check (`refused_by`) would make any verdict untrustworthy; `why` says what to fix.\n"
+      },
+      "EvalVerdictCode": {
+        "type": "string",
+        "enum": [
+          "a_better",
+          "b_better",
+          "no_detectable_difference",
+          "mixed",
+          "insufficient",
+          "refused"
+        ],
+        "description": "`a_better` / `b_better`: Holm-adjusted p < alpha and the difference favours that run\n(direction from `better`). `no_detectable_difference`: no significant row; not evidence\nthat the runs are equal. `mixed`: significant rows favour different runs.\n`insufficient`: nothing could be tested. `refused`: a judge below the agreement floor\nscored a tested row.\n"
       },
       "Study": {
         "type": "object",
