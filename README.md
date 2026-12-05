@@ -330,6 +330,7 @@ All commands also run as `runlab-client` or `python -m runlab_client`.
 | `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record results, compare spec arms, and pass or fail a PR check. |
 | `runlab link [owner/name] [--project P]... [--replace]` | Link a repository to your projects for the GitHub App's check (see above); with none, list your links. |
 | `runlab unlink owner/name` | Remove your link of a repository. |
+| `runlab mcp [--url URL] [--read-only]` | Serve RunLab's verdict tools to your coding agent over MCP (stdio); needs `runlab-client[mcp]` (see [Coding agents](#coding-agents)). |
 | `runlab --version` | Print the installed version. |
 
 ### Python client
@@ -379,6 +380,38 @@ connection errors and 429/502/503/504, respecting `Retry-After` (up to 60 s) or 
 for Claude Code, Codex, and other coding agents.
 [llms.txt](https://github.com/omer-nachman/runlab-python/blob/main/llms.txt) indexes this repo for
 LLM tools.
+
+### MCP tools: `runlab mcp`
+
+Give an agent RunLab's verdict tools directly over [MCP](https://modelcontextprotocol.io):
+its MCP client starts `runlab-client mcp` on your machine and talks to it over stdio:
+
+```bash
+pip install -U 'runlab-client[mcp]'          # adds the official MCP Python SDK
+runlab login                                 # once per machine, if you haven't
+claude mcp add runlab -- runlab-client mcp   # Claude Code; other clients: see below
+```
+
+Other MCP clients (Codex, Cursor, VS Code, ...) take the same command, `runlab-client mcp`, as
+a stdio entry in their MCP settings. Each tool is one API call made with your sign-in (the
+saved key, or `RUNLAB_TOKEN` / `RUNLAB_URL`), so the agent can read and change exactly what you
+can. Answers are compact JSON (at most 60,000 characters); errors come back as tool errors with
+RunLab's message and, for a sign-in problem, the fix.
+
+| Tool | Reads or writes | What it does |
+|---|---|---|
+| `whoami` | reads | Who the tools sign in as, and the RunLab URL. |
+| `research_verdicts` | reads | Recorded verdicts, newest first; `recheck` judges them again on today's results. |
+| `get_verdict` | reads | One verdict in full, with each seed's value per arm. |
+| `report` | reads | Which verdicts a write-up may quote, after correcting for the number of comparisons. |
+| `study_status` | reads | One study's state, or the newest studies. |
+| `plan_study` | writes | Pre-register a comparison before any seed runs. |
+| `record_results` | writes | Store `RESULT:` lines (a training log works); repeats are not stored twice. |
+| `compare` | writes | The verdict on the recorded seeds; each call is recorded and counts as a look. |
+| `start_worker_study` | writes | Start a study whose seeds run on your machine; returns the `runlab-client worker` command to run, and runs nothing itself. |
+
+`runlab-client mcp --read-only` serves the five tools that read. `runlab mcp` runs no command
+on your machine: the agent (or you) runs the seeds, and the `worker` command it is handed.
 
 ## Versioning and 1.0
 

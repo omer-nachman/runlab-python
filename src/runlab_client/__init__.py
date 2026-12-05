@@ -31,6 +31,9 @@ In a GitHub Actions job with no key and `permissions: id-token: write`, the clie
 with the job's GitHub OIDC token instead (keyless: no secret to store), as the RunLab user who
 owns the repository, for `runlab verdict`'s calls only.
 
+Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab mcp` serves these calls
+as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK.
+
 Standard library only, Python 3.10+. Each method is one operation of openapi.json.
 Errors raise RunLabError with the HTTP status, RunLab's message and the request id.
 Reads, and the writes RunLab stores only once (plan, record / result, compare, work), are
@@ -61,7 +64,7 @@ from pathlib import Path
 from typing import Any
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.3"
+__version__ = "0.4.4"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -910,9 +913,21 @@ def _cmd_demo(args: Any) -> int:
 
 # ---------------------------------------------------------------- command line
 
+def _cmd_mcp(args: Any) -> int:
+    try:
+        from . import mcp_server
+    except ImportError as exc:     # the optional extra is missing (or too old)
+        print(f"error: `{args.prog} mcp` needs the MCP SDK: pip install 'runlab-client[mcp]' "
+              f"({exc})", file=sys.stderr)
+        return 2
+    mcp_server.serve(args.url, read_only=args.read_only)
+    return 0
+
+
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
-    """`runlab login | whoami | logout | link | unlink | worker ...` (see the module doc); also installed as
-    `runlab-client`, and run by `python -m runlab_client`. Every hint names `prog`, the
+    """`runlab login | whoami | logout | demo | link | unlink | worker | verdict | mcp ...`
+    (see the module doc); also installed as `runlab-client`, and run by
+    `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
     so following it reaches this client and not another `runlab` on PATH."""
     import argparse
@@ -992,12 +1007,23 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     w.add_argument("--timeout", type=float, help="seconds per run; a longer run counts as "
                    "failed")
     w.add_argument("--cwd", help="where the command runs (default: here)")
+    mc = sub.add_parser("mcp", help="serve RunLab's verdict tools to your coding agent over "
+                        "MCP (stdio)", description="RunLab's tools for a coding agent, "
+                        "started by its MCP client, e.g. `claude mcp add runlab -- runlab-client "
+                        "mcp`. Its tools call RunLab with this machine's sign-in. Needs the "
+                        "extra: pip install 'runlab-client[mcp]'.")
+    mc.add_argument("--url", help="your RunLab URL (default: env RUNLAB_URL, else the one you "
+                    "logged in to)")
+    mc.add_argument("--read-only", action="store_true", help="serve only the tools that read: "
+                    "no plans, results, verdicts or studies are added")
     from . import verdict
 
     verdict.add_parser(sub)
     args = ap.parse_args(argv)
     if args.command == "verdict":
         return verdict.run(args)
+    if args.command == "mcp":
+        return _cmd_mcp(args)
     if args.command != "worker":
         return {"login": _cmd_login, "whoami": _cmd_whoami, "logout": _cmd_logout,
                 "demo": _cmd_demo, "link": _cmd_link, "unlink": _cmd_link}[args.command](args)

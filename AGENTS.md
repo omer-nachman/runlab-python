@@ -24,6 +24,11 @@ interval, checked against a plan registered before the seeds ran.
   Never print, log or commit the token or `~/.config/runlab/token`.
 - `RunLab().me()` checks access. It returns `{"name": ..., "role": "agent"}`. A 401 means a
   bad or revoked key; ask the user to run `runlab login` again, don't retry.
+- Over MCP instead of Python: with `pip install -U 'runlab-client[mcp]'`, the user adds
+  `runlab-client mcp` to the agent's MCP settings as a stdio command (Claude Code:
+  `claude mcp add runlab -- runlab-client mcp`). Its tools follow the same loop:
+  `plan_study`, `record_results`, `compare`, `report`, plus `whoami`, `research_verdicts`,
+  `get_verdict`, `study_status` and `start_worker_study`. The rules below apply unchanged.
 
 ## The loop
 

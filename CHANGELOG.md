@@ -4,6 +4,19 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.4 (2026-12-05)
+
+### Added
+- `runlab mcp` (also `runlab-client mcp`): RunLab's verdict tools for your coding agent over
+  MCP (stdio), started by the agent's MCP client on your machine. Install the optional extra
+  with `pip install -U 'runlab-client[mcp]'` (the official MCP Python SDK; the client itself
+  still needs nothing beyond the standard library), then register it, e.g.
+  `claude mcp add runlab -- runlab-client mcp`. Nine tools, each one API call made with your
+  own sign-in: `whoami`, `research_verdicts`, `get_verdict`, `report`, `study_status`,
+  `plan_study`, `record_results`, `compare` and `start_worker_study` (which returns the
+  `runlab-client worker` command and runs nothing itself). `--read-only` serves the first
+  five only.
+
 ## 0.4.3 (2026-12-02)
 
 ### Added

@@ -18,6 +18,7 @@
 - [README](https://github.com/omer-nachman/runlab-python/blob/main/README.md): get started (`runlab demo`), quickstart, the loop, verdict codes, studies (also `runlab worker`: seeds on your machine), errors, client reference
 - [README, Pull-request check](https://github.com/omer-nachman/runlab-python/blob/main/README.md#pull-request-check-runlab-verdict): `runlab verdict`, a check that records the seeds, compares and passes or fails a pull request; the spec `.runlab/verdict.yml` is read from the base commit
 - [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md): how a coding agent should run the loop and report the result
+- [README, MCP tools](https://github.com/omer-nachman/runlab-python/blob/main/README.md#mcp-tools-runlab-mcp): `runlab-client mcp`, the verdict tools for a coding agent over MCP (stdio), with `pip install 'runlab-client[mcp]'`
 - [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 11 operations under /api/v1, bearer-token auth
 
 ## Examples
@@ -27,4 +28,4 @@
 
 ## Optional
 
-- [Client source](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/__init__.py): about 1,500 lines in two files (`__init__.py`, `verdict.py`)
+- [Client source](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/__init__.py): about 2,000 lines in three files (`__init__.py`, `verdict.py`, and `mcp_server.py`, the optional MCP tools)
