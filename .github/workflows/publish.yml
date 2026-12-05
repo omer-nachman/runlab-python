@@ -11,7 +11,8 @@ name: publish
 #          must contain no module
 # publish  automatically when a push to main changes a version (pyproject.toml or
 #          pypi-runlab/pyproject.toml) or this workflow, and by hand with
-#          publish=true. Only reviewed files reach main. PyPI trusted publishing
+#          publish=true, from main only (a run started on another branch builds and
+#          stops). Only reviewed files reach main. PyPI trusted publishing
 #          (this workflow's GitHub OIDC identity; no API token exists). One
 #          environment per PyPI project, because PyPI takes one pending publisher
 #          per (owner, repository, workflow, environment). skip-existing makes a
@@ -81,7 +82,7 @@ jobs:
 
   publish-client:
     needs: build
-    if: github.event_name == 'push' || inputs.publish
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -101,7 +102,7 @@ jobs:
 
   publish-runlab:
     needs: publish-client   # it depends on runlab-client, so that goes up first
-    if: github.event_name == 'push' || inputs.publish
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
