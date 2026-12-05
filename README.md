@@ -155,8 +155,8 @@ verdict (a skewness warning was tested and dropped because it missed most false 
 
 | Case | What goes wrong | Measured (target) | What to do |
 |---|---|---|---|
-| Skewed per-seed diffs (latency, cost, perplexity, losses with blow-ups) in `compare` | Too many false wins; 95% CI too narrow | false wins 0.12–0.18 (0.05); CI coverage 0.82–0.88 (0.95) | Before running seeds, `plan(..., scale="log")` or `scale="rank"` |
-| Skewed per-seed diffs in a sequential study (one look per seed) | Stops early on false wins; stopping interval too narrow | false wins 0.15 / 0.21 at 10 / 30 seeds (0.05); coverage 0.79–0.93 (0.95) | Record `log(metric)` as its own metric and run the study on that |
+| Skewed per-seed diffs (latency, cost, perplexity, losses with blow-ups) in `compare` | Too many false wins; 95% CI too narrow | false wins 0.12–0.18 (0.05); CI coverage 0.82–0.88 (0.95) | Time, latency, cost, perplexity, memory and throughput metrics (`latency_ms`, `cost_usd`, `val_ppl`): nothing; `plan` and `compare` test them on the log scale by default (`scale="auto"`), which asks whether the typical (geometric-mean) value changed and holds 0.05 for that question. Other skewed metrics: `plan(..., scale="log")` or `scale="rank"`. `scale="raw"` tests the arithmetic mean, where this limit applies |
+| Skewed per-seed diffs in a sequential study (one look per seed) | Stops early on false wins; stopping interval too narrow | false wins 0.15 / 0.21 at 10 / 30 seeds (0.05); coverage 0.79–0.93 (0.95) | Plan on the log scale (the default for the names above, or `scale="log"`): the study stops on log ratios. Simulated: false wins 0.007 at equal geometric means; a 20%-faster arm found in 81% of studies (0% before). With `scale="raw"` this limit applies |
 | Skewed per-seed diffs with `margin` (equivalence) | Calls arms equivalent too often when true gain equals margin | false equivalence 0.16–0.24 (0.05) | Before running seeds, `plan(..., scale="log")` or `scale="rank"` |
 
 ## Studies: stop early as seeds run

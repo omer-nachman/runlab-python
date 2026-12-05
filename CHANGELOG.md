@@ -4,6 +4,20 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.5 (2026-12-05)
+
+### Changed
+- `plan(..., scale=...)` defaults to `"auto"` in RunLab: time, latency, cost, perplexity,
+  memory and throughput metric names (`latency_ms`, `cost_usd`, `val_ppl`) are compared on the
+  log scale, which asks whether the typical (geometric-mean) value changed; other names stay
+  on `"raw"`. The plan records the chosen scale before any data. Pass `scale="raw"` to test
+  the arithmetic mean as before. `compare` with no plan applies the same rule, unless you give
+  a `margin`.
+- Seed studies stop on the plan's scale: on `log` or `logit` they use the sequential t test,
+  which needs no prior in the metric's units, and on `rank` the sign-flip test. In simulation,
+  a study of an arm that is 20 % faster called it in 81 % of runs (0 % before), with 0.7 %
+  false wins when the geometric means are equal.
+
 ## 0.4.4 (2026-12-05)
 
 ### Added

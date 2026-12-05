@@ -64,7 +64,7 @@ from pathlib import Path
 from typing import Any
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.4"
+__version__ = "0.4.5"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -246,9 +246,10 @@ class RunLab:
              **options: Any) -> dict[str, Any]:
         """Pre-register the comparison before any seed runs. Returns `plan`, `power_check`
         and `text`. options: better ("auto" | "higher" | "lower"), alpha, n_min,
-        stopping ("msprt" | "fixed"), scale ("raw" | "log" | "logit" | "rank": what `compare`
-        tests on; "log" or "rank" for skewed metrics), amend (a reason, to replace an earlier
-        plan)."""
+        stopping ("msprt" | "fixed"), scale ("auto" | "raw" | "log" | "logit" | "rank": what
+        `compare` and studies test on; "auto", the default, is "log" for time, latency, cost,
+        perplexity, memory and throughput metric names, else "raw"), amend (a reason, to
+        replace an earlier plan)."""
         return self.request("POST", "/research/plans", {
             "project": project, "a": a, "b": b, "metric": metric,
             "hypothesis": hypothesis, "n_max": n_max, **options}, retry=True)
