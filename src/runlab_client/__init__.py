@@ -67,7 +67,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.7"
+__version__ = "0.4.8"
 
 DEFAULT_URL = "https://runlab.tools"
 

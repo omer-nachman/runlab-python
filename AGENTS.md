@@ -20,7 +20,9 @@ interval, checked against a plan registered before the seeds ran.
   `runlab demo` signs in the same way, then runs the loop on simulated numbers in project
   `runlab-demo`: a check that everything works, not a result to report.
   In CI, `RUNLAB_TOKEN` (and `RUNLAB_URL`) are used instead; a GitHub Actions job with
-  `permissions: id-token: write` needs no token for `runlab verdict` (keyless).
+  `permissions: id-token: write` in a repository of the user's own GitHub account needs no
+  token once they have run `runlab login` (keyless; organization repositories use the GitHub
+  App or a key).
   Never print, log or commit the token or `~/.config/runlab/token`.
 - `RunLab().me()` checks access. It returns `{"name": ..., "role": "agent"}`. A 401 means a
   bad or revoked key; ask the user to run `runlab login` again, don't retry.

@@ -11,7 +11,8 @@
 > `uv tool install -U --force runlab-client` installs the command (uv fetches Python 3.10+), and
 > code still needs `pip install -U runlab-client` in its own environment to import
 > `runlab_client`. `RunLab()` then needs no settings (in CI: env RUNLAB_TOKEN, RUNLAB_URL; in
-> GitHub Actions, `runlab verdict` can run keyless with `id-token: write`).
+> GitHub Actions on a repository of your own account, `runlab verdict` can run keyless with
+> `id-token: write`).
 
 ## Docs
 

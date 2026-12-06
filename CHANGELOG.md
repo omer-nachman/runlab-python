@@ -4,6 +4,13 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.8 (2026-12-06)
+
+### Fixed
+- Docs: "No key needed in GitHub Actions" lists all four job permissions `--post` needs
+  (granting only `id-token: write` turned the others off), the one-time `runlab login`, and the
+  GitHub App as the keyless path for organization repositories.
+
 ## 0.4.7 (2026-12-06)
 
 ### Added

@@ -256,10 +256,21 @@ it in ~5 lines of workflow YAML.
      --results "out/base/*.txt --arm base-{pr}-{sha7}"
    ```
 
-**Keyless in GitHub Actions:** grant `permissions: id-token: write` and omit `RUNLAB_TOKEN`. The
-client signs in with GitHub's short-lived OIDC token as the RunLab user bound to the repository
-owner's GitHub login (scoped to `runlab verdict` calls only, at most role `agent`). Organization
-repos set `RUNLAB_TOKEN` from a secret instead; fork PRs receive no token or verdict.
+**No key needed in GitHub Actions:** if the repository is under your own GitHub account, run
+`runlab login` once, leave `RUNLAB_TOKEN` unset, and give the job these permissions:
+
+```yaml
+permissions:            # list all four: GitHub turns off any you leave out
+  contents: read        # check out the code
+  checks: write         # post the check
+  pull-requests: write  # post the comment
+  id-token: write       # prove to RunLab which repository this job runs in
+```
+
+RunLab then accepts the job as you, but only to record, plan and compare results. For an
+organization's repository, use the [GitHub App](#without-a-workflow-the-runlab-github-app) (also
+no key), or save a key from `runlab login` as a secret and set `RUNLAB_TOKEN` from it. Pull
+requests from forks get no verdict.
 
 The spec is read from the PR's **base** commit so a PR cannot loosen its own bar; `{sha7}` gives
 each push fresh arm names to avoid `peeking`; and `refused`, `insufficient` (< 2 seeds), and
