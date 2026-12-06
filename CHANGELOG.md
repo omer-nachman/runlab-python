@@ -4,6 +4,24 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.6 (2026-12-06)
+
+### Fixed
+- `result` and `result_line` take the arm as `arm`, the name the README documents and the one
+  `plan`, `compare` and `report` use: `rl.result(project="p", arm="mixup", acc=0.91, seed=3)`
+  raised TypeError before. Calls that pass the arm by position are unchanged; the old keyword
+  `experiment=` still works and warns (DeprecationWarning) until at least 1.0. One call
+  changes meaning: `result(project, "mixup", arm=0.5)` sent a metric named `arm` and now
+  raises TypeError; send such a metric with `record(project, [result_line("mixup", "arm",
+  0.5)])`, as a metric named `experiment` always needed.
+
+### Changed
+- README Quickstart and `examples/quickstart.py` name every argument of `plan`, `result`,
+  `compare` and `report` (`project`, `a`, `b`, `arm`, `metric`). The README comments what each
+  `plan` argument is; both say that `acc=...` in `result` names the metric. The example records
+  each arm with its own `result` call instead of a loop over the arms. No API change beyond
+  the `arm=` fix above.
+
 ## 0.4.5 (2026-12-05)
 
 ### Changed

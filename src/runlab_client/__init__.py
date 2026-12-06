@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import base64
 import email.utils
+import functools
 import json
 import math
 import os
@@ -59,12 +60,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import warnings
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.5"
+__version__ = "0.4.6"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -121,6 +124,24 @@ def _jwt_exp(token: str) -> float | None:
         return float(exp)
     except (IndexError, KeyError, TypeError, ValueError):
         return None
+
+
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+def _arm_was_experiment(fn: _F) -> _F:
+    """Also accept `experiment=` for `arm=`, its name up to runlab-client 0.4.5, with a
+    DeprecationWarning (kept until at least 1.0)."""
+    @functools.wraps(fn)
+    def call(*args: Any, **kw: Any) -> Any:
+        if "experiment" in kw:
+            if "arm" in kw:
+                raise TypeError(f"{fn.__name__}() got arm= and experiment=: give arm= only")
+            warnings.warn(f"{fn.__name__}(experiment=...) is now {fn.__name__}(arm=...)",
+                          DeprecationWarning, stacklevel=2)
+            kw["arm"] = kw.pop("experiment")
+        return fn(*args, **kw)
+    return cast(_F, call)
 
 
 class RunLabError(RuntimeError):
@@ -261,13 +282,14 @@ class RunLab:
         return self.request("POST", "/research/results",
                             {"project": project, "results": text}, retry=True)
 
-    def result(self, project: str, experiment: str, *, seed: int | None = None,
+    @_arm_was_experiment
+    def result(self, project: str, arm: str, *, seed: int | None = None,
                params: dict[str, Any] | None = None, **metrics: float) -> dict[str, Any]:
         """One seed's numbers for one arm: `rl.result("demo", "treatment", acc=0.91, seed=3)`.
         Sends one RESULT line per metric in a single call."""
         if not metrics:
             raise ValueError("give at least one metric, e.g. acc=0.91")
-        return self.record(project, [result_line(experiment, m, v, seed=seed, **(params or {}))
+        return self.record(project, [result_line(arm, m, v, seed=seed, **(params or {}))
                                      for m, v in metrics.items()])
 
     def compare(self, project: str, a: str, b: str, metric: str,
@@ -502,9 +524,10 @@ def _run_arm(template: list[str], arm: str, seed: int, params: dict[str, Any], m
     return last_value(p.stdout or "", metric)
 
 
-def result_line(experiment: str, metric: str, value: float, *, seed: int | None = None,
+@_arm_was_experiment
+def result_line(arm: str, metric: str, value: float, *, seed: int | None = None,
                 **params: Any) -> str:
-    """`RESULT: <experiment> <metric>=<value> seed=<n> [<param>=<value> ...]`.
+    """`RESULT: <arm> <metric>=<value> seed=<n> [<param>=<value> ...]`.
 
     Names use letters, digits, `_`, `.` and `-`; parameter values cannot hold spaces or `=`.
     """
@@ -514,7 +537,7 @@ def result_line(experiment: str, metric: str, value: float, *, seed: int | None 
         if " " in str(v) or "=" in str(v):
             raise ValueError(f"param {k}={v!r}: values cannot hold spaces or '='")
     extra = "".join(f" {k}={v}" for k, v in params.items())
-    return (f"RESULT: {experiment} {metric}={float(value)!r}"
+    return (f"RESULT: {arm} {metric}={float(value)!r}"
             + ("" if seed is None else f" seed={int(seed)}") + extra)
 
 

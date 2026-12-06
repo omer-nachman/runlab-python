@@ -68,23 +68,27 @@ from runlab_client import RunLab
 
 rl = RunLab()  # uses `runlab demo` / `runlab login` credentials, or RUNLAB_TOKEN
 
-# 1. Pre-register before any seed runs.
-rl.plan("resnet-aug", "mixup", "baseline", "acc",
+# 1. Pre-register before any seed runs. Every name is a string you choose.
+rl.plan(project="resnet-aug",  # groups related comparisons
+        a="mixup",             # arm a, the treatment: the change you test
+        b="baseline",          # arm b, the baseline it is compared against
+        metric="acc",          # the number each seed's run records
         hypothesis="mixup raises top-1 accuracy",
         n_max=10, stopping="fixed")  # fixed: compare once after all 10 seeds
 
-# 2. Record each seed's metric for both arms (same seeds for both).
+# 2. Record each seed's metric for both arms (same seeds for both). train() is your own
+#    training run; acc=... names the metric (the plan's metric="acc") and gives its value.
 for seed in range(10):
-    rl.result("resnet-aug", "mixup", acc=train("mixup", seed), seed=seed)
-    rl.result("resnet-aug", "baseline", acc=train("baseline", seed), seed=seed)
+    rl.result(project="resnet-aug", arm="mixup", acc=train("mixup", seed), seed=seed)
+    rl.result(project="resnet-aug", arm="baseline", acc=train("baseline", seed), seed=seed)
 
 # 3. Compare once, after all planned seeds finish.
-v = rl.compare("resnet-aug", "mixup", "baseline", "acc")
+v = rl.compare(project="resnet-aug", a="mixup", b="baseline", metric="acc")
 print(v["verdict"], v["prereg"]["status"])  # a_better ok
 print(v["text"])
 
 # 4. Check which wins a write-up may quote (adjusted across all pairs in the project).
-for c in rl.report("resnet-aug")["claims"]:
+for c in rl.report(project="resnet-aug")["claims"]:
     print(c["status"], c["quote"])  # quotable mixup − baseline on acc = ...
 ```
 
