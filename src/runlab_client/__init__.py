@@ -67,7 +67,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.6"
+__version__ = "0.4.7"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -269,8 +269,10 @@ class RunLab:
         and `text`. options: better ("auto" | "higher" | "lower"), alpha, n_min,
         stopping ("msprt" | "fixed"), scale ("auto" | "raw" | "log" | "logit" | "rank": what
         `compare` and studies test on; "auto", the default, is "log" for time, latency, cost,
-        perplexity, memory and throughput metric names, else "raw"), amend (a reason, to
-        replace an earlier plan)."""
+        perplexity, memory and throughput metric names, else "raw"), rope (the smallest
+        difference that matters, in the metric's units), margin_pct (the same as a % of the
+        baseline: equivalence of the ratio a/b within ±P %, tested on log ratios; implies
+        scale "log"; give rope or margin_pct), amend (a reason, to replace an earlier plan)."""
         return self.request("POST", "/research/plans", {
             "project": project, "a": a, "b": b, "metric": metric,
             "hypothesis": hypothesis, "n_max": n_max, **options}, retry=True)
@@ -295,7 +297,9 @@ class RunLab:
     def compare(self, project: str, a: str, b: str, metric: str,
                 **options: Any) -> dict[str, Any]:
         """Judge arm `a` against arm `b` on `metric`. Returns `verdict`, the test's numbers
-        and `text`. options: better ("auto" | "higher" | "lower"), alpha, margin."""
+        and `text`. options: better ("auto" | "higher" | "lower"), alpha, margin (in the
+        metric's units), margin_pct (a % of `b`: equivalence of the ratio a/b, for skewed
+        metrics); with neither, the plan's margin is used."""
         return self.request("POST", "/research/compare", {
             "project": project, "a": a, "b": b, "metric": metric, **options}, retry=True)
 

@@ -364,6 +364,25 @@
                     ],
                     "description": "`higher`, `lower` or `auto` (default: lower for names with loss, error, err, perplexity, ppl, wer, cer, mse, mae, rmse, nll, latency, fid (and fid50k, fid10k), kid, regret, bpb, bpc, bpd, bits_per_byte, bits_per_char, bits_per_dim, cross_entropy, xent, kl, ece, fpr, fnr, eer as a whole word; else higher)."
                   },
+                  "rope": {
+                    "type": "number",
+                    "description": "Smallest difference that matters, in the metric's units (default 0: none). `compareArms` uses it as the equivalence margin when it gets none."
+                  },
+                  "margin_pct": {
+                    "type": "number",
+                    "description": "Smallest difference that matters as a percentage of the baseline, e.g. `5`: arms are equivalent when the ratio a/b (geometric mean over seeds) lies within ±5 %. Use it for skewed metrics (latency, cost, loss): the test runs on per-seed log ratios. Implies `scale: log`; give either `rope` or `margin_pct`."
+                  },
+                  "scale": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "raw",
+                      "log",
+                      "logit",
+                      "rank"
+                    ],
+                    "description": "`auto` (default: `log` for names like latency, time, cost, else `raw`), `raw`, `log`, `logit` or `rank`. With `rank`, the equivalence test on `rope` is an exact sign test on the median per-seed gain, which assumes nothing about the shape of the differences."
+                  },
                   "amend": {
                     "type": "string",
                     "description": "Why the plan changes; required to replace an existing plan."
@@ -753,7 +772,11 @@
                   },
                   "margin": {
                     "type": "number",
-                    "description": "Smallest difference that matters, in the metric's units. With it, a non-significant result can be `equivalent` or `non_inferior`."
+                    "description": "Smallest difference that matters, in the metric's units. With it, a non-significant result can be `equivalent` or `non_inferior`. Without it, the plan's `rope` or `margin_pct` is used."
+                  },
+                  "margin_pct": {
+                    "type": "number",
+                    "description": "The margin as a percentage of `b`, instead of `margin`: equivalence of the ratio a/b within ±P %, tested on per-seed log ratios (for skewed metrics)."
                   }
                 },
                 "required": [

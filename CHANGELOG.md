@@ -4,6 +4,21 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.7 (2026-12-06)
+
+### Added
+- `plan(..., margin_pct=P)` and `compare(..., margin_pct=P)`: an equivalence margin as a
+  percentage of the baseline. The arms are equivalent when the ratio a/b (geometric mean over
+  seeds) lies within ±P %, tested on per-seed log ratios, so skewed metrics (latency, cost,
+  loss) keep the 0.05 false-equivalence rate: 0.047–0.052 at 3–30 seeds in simulation, where
+  a margin in the metric's units gave 0.15–0.23. The verdict reads "equivalent within ±5 %
+  (ratio A/B)". A plan with `margin_pct` is on the log scale.
+- `plan(..., scale="rank", rope=M)`: the equivalence test on a margin in the metric's units
+  becomes an exact sign test on the median per-seed gain, valid for any shape of the
+  differences (false equivalence ≤ 0.046), at the cost of power: plan about 30 seeds.
+- A `log` or `logit` plan with a margin in the metric's units warns (MSC003) that the test
+  still runs on raw values.
+
 ## 0.4.6 (2026-12-06)
 
 ### Fixed

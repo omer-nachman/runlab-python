@@ -59,7 +59,8 @@ interval, checked against a plan registered before the seeds ran.
   the command must print `<metric>=<value>`.
 - `no_detectable_difference` is not "no effect". Say "no detectable difference at n seeds".
   If the user cares about equality, compare with `margin=<smallest difference that
-  matters>`.
+  matters>`, or for a skewed metric (latency, cost, loss) `margin_pct=<that difference as a
+  % of the baseline>`.
 - `refused` is not an error to work around. Read `refused_by` and `why`, fix the cause
   (e.g. tune both arms with the same budget), then compare again.
 - `insufficient` means an arm has fewer than 2 seeds. Run more seeds.
