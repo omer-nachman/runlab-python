@@ -2245,6 +2245,8 @@
                 "properties": {
                   "worker": {
                     "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})?$",
                     "description": "This worker's name (letters, digits, `_.:-`); one name per machine or process."
                   },
                   "seed": {
