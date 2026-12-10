@@ -118,6 +118,13 @@ plain HTTP.
 `better="lower"` or `better="higher"` whenever unsure. Always check `prereg["status"]` and
 `warnings` next to `verdict`.
 
+Beside the test, `compare` reports two probabilities that never decide the verdict:
+`p_better["p"]`, how often a run of `a` beats a run of `b` (the share of seed pairs `a` won,
+with a 95 % interval; `meaningful` when it is at least 0.75 and the interval clears 0.5), and
+`bayes["p_a_better"]`, the posterior probability that `a`'s mean is better, with a 95 % credible
+interval. Once a project holds 5 earlier verdicts on the metric, `bayes` uses a skeptical prior
+learned from them (`prior: history`), which pulls a lucky win at few seeds toward 0.
+
 | `verdict` | Meaning |
 |---|---|
 | `a_better` / `b_better` | `p < alpha` (default `0.05`) and the difference favours that arm. |
@@ -150,6 +157,33 @@ Non-`RESULT:` lines are ignored; duplicate lines are skipped (`already`), so ret
 malformed `RESULT:` line (or none) fails with 400 and stores nothing. Names use letters, digits,
 `_`, `.`, `-` (arms start with a letter); project names are case-insensitive and cannot contain
 `~`. Optional `param=value` pairs track tuning configs (keep them constant across an arm's seeds).
+
+### Import runs you already have (W&B, MLflow, CSV)
+
+Runs already logged to an experiments tracker go in with one command. The client reads them on
+your machine with the tracker's own client and your own sign-in, and sends RunLab only the rows:
+RunLab never holds a tracker key.
+
+```bash
+pip install -U 'runlab-client[wandb]'     # or [mlflow]; a CSV file needs neither
+runlab import wandb://ENTITY/PROJECT --project resnet-aug --metric val_acc
+runlab import mlflow://EXPERIMENT --project resnet-aug --metric val_acc --tracking-uri URI
+runlab import runs.csv --project resnet-aug --metric val_acc
+```
+
+| What | Where it comes from |
+|---|---|
+| Arm | W&B: the run's group, else its sweep, else its name; MLflow: the `runlab.experiment` tag, else the run name; CSV: the `experiment` column. `--arm KEY` uses a config key instead (e.g. `--arm optimizer`). |
+| Seed | The `seed`, `seed_everything` or `random_seed` config key (MLflow: also the `runlab.seed` tag). |
+| Metrics | Each `--metric` (repeat it, or comma-separate), from the run's summary (W&B) or latest value (MLflow). |
+| Params | Every other config key, flattened (`optimizer.lr`); they make the equal-budget check work. |
+
+Unfinished runs (running, crashed, killed) are left out and counted, so a half-trained seed never
+enters a verdict; `--include-unfinished` sends them with their `state`. A NaN or infinite metric
+is a diverged run, counted, not dropped. Importing again stores nothing twice, so re-run it as
+runs finish. From Python: `rl.import_from("wandb://ENTITY/PROJECT", "resnet-aug", "val_acc")`.
+Each import ends with the line that records the next seeds natively, as they finish, so a
+[study](#studies-stop-early-as-seeds-run) can stop once the evidence decides.
 
 ### Known limits
 
@@ -345,6 +379,7 @@ All commands also run as `runlab-client` or `python -m runlab_client`.
 | `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record results, compare spec arms, and pass or fail a PR check. |
 | `runlab link [owner/name] [--project P]... [--replace]` | Link a repository to your projects for the GitHub App's check (see above); with none, list your links. |
 | `runlab unlink owner/name` | Remove your link of a repository. |
+| `runlab import SOURCE --project P --metric M [--arm KEY] [--include-unfinished] [--json]` | Send runs from `wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT` (`--tracking-uri URI`) or a `.csv` file, read on this machine (see [Import runs](#import-runs-you-already-have-wb-mlflow-csv)). |
 | `runlab mcp [--url URL] [--read-only]` | Serve RunLab's verdict tools to your coding agent over MCP (stdio); needs `runlab-client[mcp]` (see [Coding agents](#coding-agents)). |
 | `runlab --version` | Print the installed version. |
 
@@ -361,7 +396,10 @@ Each method returns the decoded JSON of one operation in
 | `plan(project, a, b, metric, hypothesis, n_max, **options)` | `plan`, `power_check`, `text` (options: `better`, `alpha`, `n_min`, `stopping`, `scale`, `amend`) |
 | `result(project, arm, *, seed=None, params=None, **metrics)` | `stored`, `already` (one `RESULT:` line per metric) |
 | `record(project, results)` | `stored`, `already` (string or list of `RESULT:` lines) |
-| `compare(project, a, b, metric, **options)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `text` (options: `better`, `alpha`, `margin`) |
+| `compare(project, a, b, metric, **options)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `p_better`, `bayes`, `text` (options: `better`, `alpha`, `margin`, `margin_pct`) |
+| `compare_evals(project, a, b, **options)` | Two eval runs scored item by item: `verdict`, one row per (task, metric), `text` (options: `source`, `better`, `alpha`, `metrics`, `over`) |
+| `import_from(source, project, metrics, *, arm=None, tracking_uri="", include_unfinished=False)` | Reads W&B, MLflow or a CSV file here and sends the runs: `runs`, `added`, `skipped`, `unfinished`, `next` |
+| `import_runs(project, rows, metrics, *, experiment="experiment", seed="seed", source=None)` | Stores a table you already hold (up to 10,000 rows a call): `added`, `skipped`, `diverged` |
 | `report(project, *, arm="", metric="", q=0.05)` | `claims`, counts per status, `text` |
 | `verdicts(project="", limit=50, recheck=False)` | `verdicts`, `stale`, and `recheck` when requested |
 | `verdict(id)` | Full verdict: `seeds`, `check`, `now` |
@@ -385,9 +423,10 @@ Failures raise `RunLabError` with `.status` (HTTP code, or `0` if unreachable), 
 matches for typos), `401` missing/invalid token, `403` role too low, `404` unknown verdict or study
 id, `413` body too large (split large result batches across calls).
 
-Reads and idempotent writes (`plan`, `record`/`result`, `compare`, `work`) retry up to 3 times on
-connection errors and 429/502/503/504, respecting `Retry-After` (up to 60 s) or backing off 0.5,
-1, and 2 s. `start_study` and `start_worker_study` are never retried.
+Reads and idempotent writes (`plan`, `record`/`result`, `import_runs`/`import_from`, `compare`,
+`compare_evals`, `work`) retry up to 3 times on connection errors and 429/502/503/504, respecting
+`Retry-After` (up to 60 s) or backing off 0.5, 1, and 2 s. `start_study` and `start_worker_study`
+are never retried.
 
 ## Coding agents
 
@@ -423,6 +462,7 @@ RunLab's message and, for a sign-in problem, the fix.
 | `plan_study` | writes | Pre-register a comparison before any seed runs. |
 | `record_results` | writes | Store `RESULT:` lines (a training log works); repeats are not stored twice. |
 | `compare` | writes | The verdict on the recorded seeds; each call is recorded and counts as a look. |
+| `compare_evals` | writes | Two eval runs (benchmark or LLM-judged answers) compared item by item, sent inline; the verdict is recorded. |
 | `start_worker_study` | writes | Start a study whose seeds run on your machine; returns the `runlab-client worker` command to run, and runs nothing itself. |
 
 `runlab-client mcp --read-only` serves the five tools that read. `runlab mcp` runs no command

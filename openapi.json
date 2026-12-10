@@ -4,7 +4,7 @@
     "title": "RunLab research API",
     "version": "0.1.0",
     "summary": "Pre-register a comparison, record per-seed results, get a verdict you can quote.",
-    "description": "Did my change actually help? Record each seed's metric for two arms (the change and its\nbaseline), then ask for a verdict: a paired test across seeds with its 95 % confidence\ninterval, checked against the plan you registered before the seeds ran.\n\n**Auth.** Every call needs `Authorization: Bearer <token>`, your API token. An `agent`\ntoken (the usual one for researchers and their coding agents) may call every operation here.\n\n**Requests.** Bodies are JSON (`Content-Type: application/json`, at most 64 KiB). Every\nresponse carries `X-Request-Id` (yours, if you sent one); quote it when you report a\nproblem. Errors are `{\"error\": \"<what is wrong>\"}` with status 400 (bad input), 401 (no or\nbad token), 403 (role too low), 404 (no such id) or 413 (body too large).\n\n**Stability.** `/api/v1` changes only by adding fields and operations.\n\nPython client, guide and examples: https://github.com/omer-nachman/runlab-python",
+    "description": "Did my change actually help? Record each seed's metric for two arms (the change and its\nbaseline), then ask for a verdict: a paired test across seeds with its 95 % confidence\ninterval, checked against the plan you registered before the seeds ran.\n\n**Auth.** Every call needs `Authorization: Bearer <token>`, your API token. An `agent`\ntoken (the usual one for researchers and their coding agents) may call every operation here.\n\n**Requests.** Bodies are JSON (`Content-Type: application/json`, at most 64 KiB unless the\noperation names more: recordResults and compareEvals 4 MiB, importRuns 2 MiB). Every\nresponse carries `X-Request-Id` (yours, if you sent one); quote it when you report a\nproblem. Errors are `{\"error\": \"<what is wrong>\"}` with status 400 (bad input), 401 (no or\nbad token), 403 (role too low), 404 (no such id) or 413 (body too large).\n\n**Stability.** `/api/v1` changes only by adding fields and operations.\n\nPython client, guide and examples: https://github.com/omer-nachman/runlab-python",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -486,7 +486,7 @@
             }
           },
           "413": {
-            "description": "Body over 64 KiB.",
+            "description": "Body over 4 MiB.",
             "content": {
               "application/json": {
                 "schema": {
@@ -522,6 +522,212 @@
               "example": {
                 "project": "resnet-aug",
                 "results": "RESULT: mixup acc=0.912 seed=0\nRESULT: baseline acc=0.897 seed=0"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/import": {
+      "post": {
+        "operationId": "importRuns",
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Import a table of finished runs",
+        "description": "Stores runs you already have, one object per run, as results: `experiment` names the\narm, `seed` the seed, each name in `metrics` is a metric, and every other key is a\nparam. Send the runs of an experiments tracker or a sweep this way; the Python client's\n`runlab import wandb://ENTITY/PROJECT` and `runlab import mlflow://EXPERIMENT` read\nthem on your machine, with your own tracker sign-in, and call this operation (RunLab\nnever holds a tracker key).\n\nAt most 10,000 rows and 2 MiB a call; send more in several calls. A row's `run_id`, when\ngiven, identifies it: the same rows sent again store nothing twice (`skipped`), so\nretrying is safe. A metric that is NaN or infinite in a row counts as a diverged run\n(`diverged`); a value that is not a number counts as `unreadable`. A metric that no row\nhas is a 400.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "project",
+                    "runs",
+                    "added",
+                    "skipped"
+                  ],
+                  "properties": {
+                    "project": {
+                      "type": "string"
+                    },
+                    "runs": {
+                      "type": "integer",
+                      "description": "Rows read."
+                    },
+                    "added": {
+                      "type": "integer",
+                      "description": "Results stored now."
+                    },
+                    "skipped": {
+                      "type": "integer",
+                      "description": "Results RunLab had already."
+                    },
+                    "diverged": {
+                      "type": "integer",
+                      "description": "Runs with a NaN or infinite metric, stored as diverged."
+                    },
+                    "unreadable": {
+                      "type": "integer",
+                      "description": "Metric values that are not numbers (not stored)."
+                    },
+                    "unreadable_examples": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "A few of them."
+                    },
+                    "experiments": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The arms that got a new result (empty when every row was already stored)."
+                    }
+                  }
+                },
+                "example": {
+                  "project": "resnet-aug",
+                  "runs": 2,
+                  "added": 2,
+                  "skipped": 0,
+                  "diverged": 0,
+                  "unreadable": 0,
+                  "unreadable_examples": [],
+                  "experiments": [
+                    "baseline",
+                    "mixup"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 2 MiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "description": "Your project name (case-insensitive)."
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    },
+                    "minItems": 1,
+                    "maxItems": 10000,
+                    "description": "The runs, one object each: the `experiment` and `seed` keys (or the keys named below), the metrics, and any params, e.g. `{run_id, experiment, seed, acc, lr}`."
+                  },
+                  "metrics": {
+                    "oneOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "minItems": 1
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "\\S"
+                      }
+                    ],
+                    "description": "The metric keys to store, as a list or one comma-separated string; every other key except `experiment`, `seed` and `run_id` is a param."
+                  },
+                  "experiment": {
+                    "type": "string",
+                    "description": "The key that names each row's arm (default `experiment`)."
+                  },
+                  "seed": {
+                    "type": "string",
+                    "description": "The key that holds each row's seed (default `seed`)."
+                  },
+                  "source": {
+                    "type": "string",
+                    "description": "Where the rows came from, kept with each result: `wandb`, `mlflow`, `csv` or another tracker's name (default `api`)."
+                  }
+                },
+                "required": [
+                  "project",
+                  "rows",
+                  "metrics"
+                ]
+              },
+              "example": {
+                "project": "resnet-aug",
+                "source": "wandb",
+                "metrics": [
+                  "acc"
+                ],
+                "rows": [
+                  {
+                    "run_id": "wandb:3kx9a1",
+                    "experiment": "mixup",
+                    "seed": 0,
+                    "acc": 0.912,
+                    "lr": 0.1
+                  },
+                  {
+                    "run_id": "wandb:7bq2c8",
+                    "experiment": "baseline",
+                    "seed": 0,
+                    "acc": 0.897,
+                    "lr": 0.1
+                  }
+                ]
               }
             }
           }
@@ -655,6 +861,91 @@
                     "why": {
                       "type": "string",
                       "description": "What to fix (only when refused)."
+                    },
+                    "p_better": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "How often a run of `a` beats a run of `b` (in the better direction), shown beside the test; it never decides the verdict. Null with fewer than 2 seeds.",
+                      "properties": {
+                        "p": {
+                          "type": "number",
+                          "description": "P(A better): the share of seed pairs `a` won (ties count half), or with unpaired seeds the probability that a random run of `a` beats one of `b`."
+                        },
+                        "ci": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "Its 95 % interval [low, high]."
+                        },
+                        "delta": {
+                          "type": "number",
+                          "description": "2P − 1, from −1 (b always wins) to 1 (a always wins)."
+                        },
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "paired",
+                            "auc"
+                          ],
+                          "description": "`paired` (seed pairs, Wilson interval) or `auc` (all runs of a against all of b, score interval)."
+                        },
+                        "n": {
+                          "type": "integer",
+                          "description": "Seed pairs",
+                          "or run pairs with `auc`.": null
+                        },
+                        "meaningful": {
+                          "type": "boolean",
+                          "description": "P ≥ 0.75 (or ≤ 0.25) with the interval clear of 0.5."
+                        }
+                      }
+                    },
+                    "bayes": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "The posterior probability that `a`'s mean beats `b`'s, from the same data, shown beside the test; it never decides the verdict. Null when no difference could be computed.",
+                      "properties": {
+                        "prior": {
+                          "type": "string",
+                          "enum": [
+                            "flat",
+                            "history"
+                          ],
+                          "description": "`flat` (then `ci` is the confidence interval and `p_a_better` is 1 − the one-sided p), or `history` once the project has 5 earlier verdicts on this metric: a skeptical prior centred at 0 whose width is learned from them, which pulls a lucky small win toward 0."
+                        },
+                        "p_a_better": {
+                          "type": "number",
+                          "description": "P(a's mean is better | data)."
+                        },
+                        "ci": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "description": "95 % credible interval of the mean difference a − b."
+                        },
+                        "mean": {
+                          "type": "number",
+                          "description": "Posterior mean of a − b."
+                        },
+                        "k": {
+                          "type": "integer",
+                          "description": "Earlier verdicts on this metric in the project."
+                        },
+                        "tau": {
+                          "type": "number",
+                          "description": "The prior's learned width: how much changes in this project usually move the metric (`history` only)."
+                        },
+                        "flat": {
+                          "type": "object",
+                          "description": "With `history`: the flat-prior result, for comparison."
+                        }
+                      }
                     }
                   }
                 },
@@ -681,6 +972,27 @@
                   "prereg": {
                     "status": "ok",
                     "ok": true
+                  },
+                  "p_better": {
+                    "p": 0.9,
+                    "ci": [
+                      0.596,
+                      0.982
+                    ],
+                    "delta": 0.8,
+                    "method": "paired",
+                    "n": 10,
+                    "meaningful": true
+                  },
+                  "bayes": {
+                    "prior": "flat",
+                    "p_a_better": 0.9995,
+                    "ci": [
+                      0.0094,
+                      0.0262
+                    ],
+                    "mean": 0.0178,
+                    "k": 0
                   },
                   "text": "mixup vs baseline on acc (higher is better): mixup is better\n  paired_t: diff +0.0178 [95% CI +0.0094, +0.0262], p=0.00098, n=10 (A 10, B 10)"
                 }
@@ -804,7 +1116,7 @@
           "comparisons"
         ],
         "summary": "Compare two eval runs item by item",
-        "description": "Tests eval run `a` against eval run `b` on the items both scored, one row per (task,\nmetric) the two share. Scores are paired by item: with 0/1 scores it is McNemar's exact\ntest on the items only one run got right, with a Newcombe 95 % interval; otherwise a\npaired t-test on the per-item differences a − b (cluster-robust when rows name a\n`cluster`). Repeats of an item (`seed`) are averaged first. p-values are Holm-adjusted\nacross rows.\n\nThe overall `verdict` is `a_better` or `b_better` when every significant row favours that\nrun, `mixed` when significant rows disagree, `no_detectable_difference` when no row is\nsignificant, and `insufficient` when no row could be tested (fewer than 2 shared items).\nRows scored by an LLM judge (`judge`) are refused when that judge's agreement with human\nlabels, recorded for this project, is below the floor (verdict `refused`, the reason in\n`text`). The items themselves are not stored.\n\nSend each run's results inline: the 64 KiB body holds about 1,100 items a run as\n`{item, value}`, about 430 when every row also names `task` and `metric`.\n\nRuns from an eval platform go in as the platform returns them, with `source`:\n`braintrust` (an experiment's fetched records; items paired by input and expected output,\neach entry of `scores` a metric), `langfuse` (an experiment's items with their scores;\npaired by dataset item; scores Langfuse's own LLM-as-a-judge wrote count as judged) or\n`langsmith` (an experiment's root runs, each with its `feedback`; paired by dataset\nexample). Trim inputs and outputs from the records to fit more items in the body.\n\nRole: agent or above.",
+        "description": "Tests eval run `a` against eval run `b` on the items both scored, one row per (task,\nmetric) the two share. Scores are paired by item: with 0/1 scores it is McNemar's exact\ntest on the items only one run got right, with a Newcombe 95 % interval; otherwise a\npaired t-test on the per-item differences a − b (cluster-robust when rows name a\n`cluster`). Repeats of an item (`seed`) are averaged first. p-values are Holm-adjusted\nacross rows.\n\nThe overall `verdict` is `a_better` or `b_better` when every significant row favours that\nrun, `mixed` when significant rows disagree, `no_detectable_difference` when no row is\nsignificant, and `insufficient` when no row could be tested (fewer than 2 shared items).\nRows scored by an LLM judge (`judge`) are refused when that judge's agreement with human\nlabels, recorded for this project, is below the floor (verdict `refused`, the reason in\n`text`). The items themselves are not stored.\n\nSend each run's results inline: the 4 MiB body holds about 70,000 items a run as\n`{item, value}`, about 30,000 when every row also names `task` and `metric`.\n\nRuns from an eval platform go in as the platform returns them, with `source`:\n`braintrust` (an experiment's fetched records; items paired by input and expected output,\neach entry of `scores` a metric), `langfuse` (an experiment's items with their scores;\npaired by dataset item; scores Langfuse's own LLM-as-a-judge wrote count as judged) or\n`langsmith` (an experiment's root runs, each with its `feedback`; paired by dataset\nexample). Trim inputs and outputs from the records to fit more items in the body.\n\nRole: agent or above.",
         "x-runlab-role": "agent",
         "parameters": [],
         "responses": {
@@ -1090,7 +1402,7 @@
             }
           },
           "413": {
-            "description": "Body over 64 KiB.",
+            "description": "Body over 4 MiB.",
             "content": {
               "application/json": {
                 "schema": {

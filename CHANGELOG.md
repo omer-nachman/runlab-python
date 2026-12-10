@@ -4,6 +4,31 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.9 (2026-12-10)
+
+### Added
+- `runlab import wandb://ENTITY/PROJECT | mlflow://EXPERIMENT | runs.csv --project P --metric M`
+  and `RunLab.import_from(...)`: runs already in an experiments tracker become results in one
+  command. The client reads them on this machine with the tracker's own client and your own
+  sign-in (`pip install -U 'runlab-client[wandb]'` or `[mlflow]`) and sends only the rows, up
+  to 10,000 a call; RunLab never holds a tracker key. The arm is the W&B group (else sweep,
+  else name), the MLflow `runlab.experiment` tag or run name, or `--arm KEY`; the seed is the
+  `seed` config key. Unfinished runs are left out and counted (`--include-unfinished` sends
+  them); a NaN metric is a diverged run; importing again stores nothing twice.
+- `RunLab.import_runs(project, rows, metrics)` and the `importRuns` operation
+  (`POST /research/import`): store a table of runs you already hold.
+- `RunLab.compare_evals(project, a, b, **options)` and the MCP tool `compare_evals`: two eval
+  runs compared item by item (McNemar on 0/1 scores, else a paired t), Holm across tasks.
+- `compare` documents `p_better` (how often a run of `a` beats a run of `b`, with a 95 %
+  interval) and `bayes` (the posterior probability that `a`'s mean is better, with a skeptical
+  prior learned from the project's earlier verdicts once it has 5): both shown beside the
+  test, neither decides the verdict.
+
+### Fixed
+- openapi.json: each operation's 413 names its own body limit (recordResults and compareEvals
+  4 MiB, importRuns 2 MiB), and compareEvals says its 4 MiB body holds about 70,000 items a
+  run (it said 64 KiB).
+
 ## 0.4.8 (2026-12-06)
 
 ### Fixed

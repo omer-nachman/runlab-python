@@ -30,7 +30,8 @@ interval, checked against a plan registered before the seeds ran.
   `runlab-client mcp` to the agent's MCP settings as a stdio command (Claude Code:
   `claude mcp add runlab -- runlab-client mcp`). Its tools follow the same loop:
   `plan_study`, `record_results`, `compare`, `report`, plus `whoami`, `research_verdicts`,
-  `get_verdict`, `study_status` and `start_worker_study`. The rules below apply unchanged.
+  `get_verdict`, `study_status`, `start_worker_study` and `compare_evals` (two eval runs
+  scored item by item). The rules below apply unchanged.
 
 ## The loop
 
@@ -42,6 +43,9 @@ interval, checked against a plan registered before the seeds ran.
    between arms; the same params on every seed of an arm. After each run, call
    `result(project, arm, seed=s, <metric>=value)`, or send the training log's
    `RESULT: <arm> <metric>=<value> seed=<n>` lines with `record(project, text)`.
+   Seeds the user already ran and logged to W&B, MLflow or a CSV file go in with
+   `runlab import wandb://ENTITY/PROJECT --project P --metric M` (or `mlflow://EXPERIMENT`,
+   or the `.csv` path); it leaves unfinished runs out and says how many.
 3. **Compare once, after all N seeds**: `v = compare(project, a, b, metric)`.
 4. **Report** to the user, quoting `v["text"]`, then:
    - `v["verdict"]`;
@@ -68,15 +72,15 @@ interval, checked against a plan registered before the seeds ran.
 - `insufficient` means an arm has fewer than 2 seeds. Run more seeds.
 - On a 400, read the message. It names what is wrong and, for an unknown name, the closest
   match.
-- The client retries `plan`, `record`, `compare` and `work` on connection errors and on 429,
-  502, 503 and 504; it never retries starting a study. Re-sending the same RESULT lines is
-  safe: they are counted in `already` and not stored twice.
+- The client retries `plan`, `record`, `import_runs`, `compare`, `compare_evals` and `work`
+  on connection errors and on 429, 502, 503 and 504; it never retries starting a study.
+  Re-sending the same RESULT lines is safe: they are counted in `already` and not stored twice.
 - To check a pull request, use `runlab verdict` (README, "Pull-request check"). Name the arms
   with `{sha7}` so each push is its own pair and is compared once.
 
 ## Reference
 
 - [README.md](https://github.com/omer-nachman/runlab-python/blob/main/README.md): every method, verdict, field and error.
-- [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (11 operations under `/api/v1`).
+- [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (16 operations under `/api/v1`).
 - [examples/quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): the full loop in Python.
 - [examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the loop over HTTP.

@@ -43,7 +43,9 @@ GUIDE_WRITE = (
     "lines with record_results, then compare. Claim an improvement only when the verdict is "
     "neither refused nor insufficient; insufficient asks for more seeds. To hand the seeds "
     "to this machine instead, start_worker_study returns the `runlab-client worker` command "
-    "to run, which stops itself once the test decides or the dollar cap would be passed.")
+    "to run, which stops itself once the test decides or the dollar cap would be passed. "
+    "For two eval runs scored item by item (benchmarks, LLM-judged answers), compare_evals "
+    "pairs the items and tests them in one call.")
 
 Project = Annotated[str, Field(min_length=1, max_length=200, description="Research project")]
 AnyProject = Annotated[str, Field(max_length=200,
@@ -54,6 +56,11 @@ Limit = Annotated[int, Field(ge=1, le=500)]
 Usd = Annotated[float, Field(gt=0, le=100_000)]
 Placeholders = Annotated[dict[str, str | int | float] | None, Field(
     description='Values for the command\'s {placeholders}, both arms, e.g. {"lr": 0.001}')]
+EvalRows = Annotated[list[dict[str, Any]], Field(min_length=1, max_length=20_000, description=(
+    "One row per scored answer, {\"item\": \"q1\", \"value\": 1}; value is a number, "
+    "true / false or C / I. Optional per row: task, metric, cluster (items sharing a passage), "
+    "seed (a repeat), fmt (prompt format), judge (the model that scored it). With another "
+    "source: that platform's experiment records as it returns them"))]
 PerArm = Annotated[dict[str, dict[str, str | int | float]] | None, Field(
     description='Per-arm placeholder values, keyed by arm: {"mixup": {"alpha": 0.2}}')]
 
@@ -177,6 +184,26 @@ class Tools:
             _mark(FIRST_MARK)
         return out
 
+    def compare_evals(self, project: Project, a: EvalRows, b: EvalRows,
+                      source: Literal["items", "braintrust", "langfuse", "langsmith"] = "items",
+                      better: Literal["higher", "lower"] = "higher",
+                      alpha: Annotated[float, Field(gt=0, lt=0.5)] = 0.05,
+                      metrics: Annotated[list[str] | None, Field(
+                          description="Only these metrics (default: every one both scored)")
+                                         ] = None,
+                      over: Literal["items", "formats"] = "items") -> dict[str, Any]:
+        """Did eval run a beat eval run b, item by item? Pairs the items both runs scored and
+        tests each (task, metric): McNemar's exact test on 0/1 scores, else a paired t-test,
+        Holm-adjusted across rows. verdict: a_better, b_better, mixed, no_detectable_difference,
+        insufficient (fewer than 2 shared items) or refused (an LLM judge's agreement with human
+        labels is below the floor), with each row's numbers and the verdict in words. Each
+        call is recorded. over=formats asks whether it holds over new prompt formats (fmt)."""
+        opts: dict[str, Any] = {"source": source, "better": better, "alpha": alpha,
+                                "over": over, "surface": SURFACE}
+        if metrics:
+            opts["metrics"] = metrics
+        return self.rl.compare_evals(project, a, b, **opts)
+
     def start_worker_study(self, project: Project, a: ArmName, b: ArmName, metric: ArmName,
                            max_usd: Usd, usd_per_hour: Annotated[float, Field(
                                ge=0, le=10_000,
@@ -198,7 +225,8 @@ class Tools:
 
 
 READ = ("whoami", "research_verdicts", "get_verdict", "report", "study_status")
-WRITE = ("plan_study", "record_results", "compare", "start_worker_study")
+WRITE = ("plan_study", "record_results", "compare", "compare_evals", "start_worker_study")
+RECORDED = ("compare", "compare_evals", "start_worker_study")   # each call adds a record
 
 
 def _mark(name: str) -> None:
@@ -238,11 +266,11 @@ def build(rl: RunLab, read_only: bool = False) -> MCPServer:
         app.add_tool(_tool(getattr(tools, name)), name=name, structured_output=False,
                         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     for name in () if read_only else WRITE:
-        # compare is recorded each time and counts as a look; the others store each thing once
+        # a compare is recorded each time and counts as a look; the others store each once
         app.add_tool(_tool(getattr(tools, name)), name=name, structured_output=False,
                         annotations=ToolAnnotations(
                             read_only_hint=False, destructive_hint=False,
-                            idempotent_hint=name not in ("compare", "start_worker_study"),
+                            idempotent_hint=name not in RECORDED,
                             open_world_hint=False))
     return app
 

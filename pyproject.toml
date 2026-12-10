@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "runlab-client"
-version = "0.4.8"
+version = "0.4.9"
 description = "Did my change actually help? Verdicts over seeds with confidence intervals, for AI researchers, ML engineers and their coding agents. Python client and CLI for RunLab; standard library only."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,6 +31,10 @@ classifiers = [
 yaml = ["PyYAML>=6"]
 # `runlab-client mcp`: RunLab's verdict tools for coding agents, over the official MCP SDK
 mcp = ["mcp>=2.2,<3"]
+# `runlab import wandb://ENTITY/PROJECT` and `mlflow://EXPERIMENT`: read on this machine with
+# the tracker's own client and your own sign-in; RunLab receives only the rows
+wandb = ["wandb>=0.17"]
+mlflow = ["mlflow-skinny>=2"]
 
 [project.scripts]
 runlab = "runlab_client:main"

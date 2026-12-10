@@ -31,14 +31,18 @@ In a GitHub Actions job with no key and `permissions: id-token: write`, the clie
 with the job's GitHub OIDC token instead (keyless: no secret to store), as the RunLab user who
 owns the repository, for `runlab verdict`'s calls only.
 
+Runs already in W&B, MLflow or a CSV file: `runlab import wandb://ENTITY/PROJECT --project P
+--metric acc` (trackers.py) reads them here, with your own tracker sign-in, and sends the rows.
+
 Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab mcp` serves these calls
 as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK.
 
-Standard library only, Python 3.10+. Each method is one operation of openapi.json.
-Errors raise RunLabError with the HTTP status, RunLab's message and the request id.
-Reads, and the writes RunLab stores only once (plan, record / result, compare, work), are
-retried on connection errors and on 429, 502, 503 and 504: after RunLab's Retry-After when
-it sends one (at most 60 s), else with exponential backoff. Starting a study is never retried.
+Standard library only, Python 3.10+. Each method is one operation of openapi.json
+(`import_from`: one `import_runs` call per 10,000 rows). Errors raise RunLabError with the
+HTTP status, RunLab's message and the request id. Reads, and the writes RunLab stores only
+once (plan, record / result, import, compare, work), are retried on connection errors and on
+429, 502, 503 and 504: after RunLab's Retry-After when it sends one (at most 60 s), else with
+exponential backoff. Starting a study is never retried.
 """
 
 from __future__ import annotations
@@ -67,7 +71,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.8"
+__version__ = "0.4.9"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -302,6 +306,43 @@ class RunLab:
         metrics); with neither, the plan's margin is used."""
         return self.request("POST", "/research/compare", {
             "project": project, "a": a, "b": b, "metric": metric, **options}, retry=True)
+
+    def compare_evals(self, project: str, a: list[dict[str, Any]], b: list[dict[str, Any]],
+                      **options: Any) -> dict[str, Any]:
+        """Judge eval run `a` against eval run `b` item by item: one row per scored answer,
+        `{"item": "q1", "value": 1}` (optional per row: task, metric, cluster, seed, fmt,
+        judge). Returns `verdict` (a_better, b_better, mixed, no_detectable_difference,
+        insufficient or refused), one tested row per (task, metric) and `text`. options:
+        source ("items", or "braintrust" / "langfuse" / "langsmith": each run one experiment's
+        records as that platform returns them), alpha, better ("higher" | "lower"), metrics,
+        over ("items" | "formats")."""
+        return self.request("POST", "/research/evals/compare", {
+            "project": project, "a": a, "b": b, **options}, retry=True)
+
+    def import_runs(self, project: str, rows: list[dict[str, Any]], metrics: str | list[str],
+                    *, experiment: str = "experiment", seed: str = "seed",
+                    source: str | None = None) -> dict[str, Any]:
+        """Store a run table you already hold (a DataFrame's records, a tracker export), one
+        row per run: column `experiment` names the arm, `seed` the seed, `metrics` the metric
+        columns; every other column is a param. At most 10,000 rows (2 MiB) a call; the same
+        rows sent again store nothing twice. Returns `runs`, `added`, `skipped` (already
+        stored), `diverged` (NaN / inf values) and `experiments`."""
+        return self.request("POST", "/research/import", {
+            "project": project, "rows": rows, "metrics": metrics, "experiment": experiment,
+            "seed": seed, **({"source": source} if source else {})}, retry=True)
+
+    def import_from(self, source: str, project: str, metrics: str | list[str], *,
+                    arm: str | None = None, tracking_uri: str = "",
+                    include_unfinished: bool = False) -> dict[str, Any]:
+        """Runs you logged in W&B (`wandb://ENTITY/PROJECT`), MLflow (`mlflow://EXPERIMENT`)
+        or a CSV file, read on this machine with your own tracker sign-in and sent with
+        `import_runs` (`runlab import`; extras `wandb`, `mlflow`). Returns the summed counts,
+        `unfinished` (runs not sent, per arm and state), `left_out` and `next`: how to record
+        the next runs as they finish."""
+        from . import trackers
+
+        return trackers.send(self, source, project, metrics, arm=arm, uri=tracking_uri,
+                             include_unfinished=include_unfinished)
 
     def verdicts(self, project: str = "", limit: int = 50,
                  recheck: bool = False) -> dict[str, Any]:
@@ -953,7 +994,7 @@ def _cmd_mcp(args: Any) -> int:
 
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
-    """`runlab login | whoami | logout | demo | link | unlink | worker | verdict | mcp ...`
+    """`runlab login | whoami | logout | demo | link | unlink | worker | import | verdict | mcp`
     (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
@@ -1044,12 +1085,15 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                     "logged in to)")
     mc.add_argument("--read-only", action="store_true", help="serve only the tools that read: "
                     "no plans, results, verdicts or studies are added")
-    from . import verdict
+    from . import trackers, verdict
 
     verdict.add_parser(sub)
+    trackers.add_parser(sub)
     args = ap.parse_args(argv)
     if args.command == "verdict":
         return verdict.run(args)
+    if args.command == "import":
+        return trackers.run(args)
     if args.command == "mcp":
         return _cmd_mcp(args)
     if args.command != "worker":
