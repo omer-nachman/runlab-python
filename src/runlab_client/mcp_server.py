@@ -6,7 +6,7 @@ with your own sign-in (`runlab-client login`, or RUNLAB_TOKEN / RUNLAB_URL), so 
 can read and write exactly what you can, nothing more. Nothing runs on your machine: seeds
 run where you run `runlab-client worker`.
 
-    pip install 'runlab-client[mcp]'        # the official MCP Python SDK
+    pip install -U 'runlab-client[mcp]'     # the official MCP Python SDK
     claude mcp add runlab -- runlab-client mcp
 
 `--read-only` serves only the tools that read. Answers are compact JSON, cut at 60,000
@@ -52,6 +52,7 @@ AnyProject = Annotated[str, Field(max_length=200,
                                   description="Only this project (empty: every project)")]
 ArmName = Annotated[str, Field(min_length=1, max_length=200)]
 Better = Literal["auto", "higher", "lower"]
+Scale = Literal["auto", "raw", "log", "logit", "rank"]
 Limit = Annotated[int, Field(ge=1, le=500)]
 Usd = Annotated[float, Field(gt=0, le=100_000)]
 Placeholders = Annotated[dict[str, str | int | float] | None, Field(
@@ -139,17 +140,30 @@ class Tools:
                    n_min: Annotated[int | None, Field(ge=2, le=1000)] = None,
                    better: Better = "auto",
                    stopping: Literal["msprt", "fixed"] = "msprt",
+                   scale: Scale = "auto",
+                   rope: Annotated[float | None, Field(
+                       ge=0, description="Smallest difference that matters, in metric units"
+                   )] = None,
+                   margin_pct: Annotated[float | None, Field(
+                       gt=0, description="Equivalence margin as % of baseline (log scale)"
+                   )] = None,
                    alpha: Annotated[float, Field(gt=0, lt=0.5)] = 0.05,
                    amend: Annotated[str, Field(max_length=500, description=(
                        "Why an earlier plan for these arms changes (needed to replace it)"))
                                     ] = "") -> dict[str, Any]:
         """Pre-register the test of change a against baseline b on metric, before any seed
-        runs: the hypothesis, at most n_max seeds per arm and the stopping rule (msprt stops
-        as soon as the evidence decides). Returns the plan and a power check; compare later
-        holds the verdict to it. Sending the same plan again returns the stored one."""
-        opts: dict[str, Any] = {"better": better, "stopping": stopping, "alpha": alpha}
+        runs: the hypothesis, at most n_max seeds per arm, stopping rule (msprt stops as soon
+        as the evidence decides), and scale (auto uses log for latency/cost/perplexity/memory/
+        throughput, else raw). Returns the plan and a power check; compare later holds the
+        verdict to it. Sending the same plan again returns the stored one."""
+        opts: dict[str, Any] = {"better": better, "stopping": stopping, "scale": scale,
+                                "alpha": alpha}
         if n_min is not None:
             opts["n_min"] = n_min
+        if rope is not None:
+            opts["rope"] = rope
+        if margin_pct is not None:
+            opts["margin_pct"] = margin_pct
         if amend:
             opts["amend"] = amend
         return self.rl.plan(project, a, b, metric, hypothesis, n_max, **opts)
@@ -167,14 +181,21 @@ class Tools:
                 better: Better = "auto",
                 alpha: Annotated[float, Field(gt=0, lt=0.5)] = 0.05,
                 margin: Annotated[float | None, Field(
-                    ge=0, description="Non-inferiority margin")] = None) -> dict[str, Any]:
+                    ge=0, description="Equivalence / non-inferiority margin in metric units"
+                )] = None,
+                margin_pct: Annotated[float | None, Field(
+                    gt=0, description="Equivalence margin as % of baseline (log scale)"
+                )] = None) -> dict[str, Any]:
         """Did change a beat baseline b on metric? RunLab's verdict on the recorded seeds:
-        a_better, b_better, no_difference, insufficient (record more seeds) or refused (a
-        gate or the plan says no, and why), with p, CI, minimum detectable effect and the
-        verdict in words. Each call is recorded and counts as a look at the data."""
+        a_better, b_better, no_detectable_difference, equivalent, non_inferior, insufficient
+        (record more seeds) or refused (a gate or the plan says no, and why), with p, CI,
+        minimum detectable effect and the verdict in words. Each call is recorded and counts
+        as a look at the data."""
         opts: dict[str, Any] = {"better": better, "alpha": alpha, "surface": SURFACE}
         if margin is not None:
             opts["margin"] = margin
+        if margin_pct is not None:
+            opts["margin_pct"] = margin_pct
         if not self.timed:
             opts["first_verdict_seconds"] = round(time.monotonic() - self.started, 3)
             opts["first_on_install"] = not (config_dir() / FIRST_MARK).exists()

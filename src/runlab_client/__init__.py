@@ -8,12 +8,12 @@
     from runlab_client import RunLab
 
     rl = RunLab()                     # the key `runlab demo` / `login` saved, or RUNLAB_TOKEN
-    rl.plan("demo", "treatment", "baseline", "acc", hypothesis="the change helps", n_max=10,
-            stopping="fixed")
-    rl.result("demo", "treatment", acc=0.91, seed=0)
-    rl.result("demo", "baseline", acc=0.89, seed=0)
+    rl.plan(project="demo", a="treatment", b="baseline", metric="acc",
+            hypothesis="the change helps", n_max=10, stopping="fixed")
+    rl.result(project="demo", arm="treatment", acc=0.91, seed=0)
+    rl.result(project="demo", arm="baseline", acc=0.89, seed=0)
     ...                               # more seeds
-    v = rl.compare("demo", "treatment", "baseline", "acc")
+    v = rl.compare(project="demo", a="treatment", b="baseline", metric="acc")
     print(v["verdict"], v["text"])
 
 Seeds on your own machine: `runlab worker` (or `RunLab.run_worker`) runs both arms of each
@@ -34,15 +34,15 @@ owns the repository, for `runlab verdict`'s calls only.
 Runs already in W&B, MLflow or a CSV file: `runlab import wandb://ENTITY/PROJECT --project P
 --metric acc` (trackers.py) reads them here, with your own tracker sign-in, and sends the rows.
 
-Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab mcp` serves these calls
+Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab-client mcp` serves these calls
 as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK.
 
 Standard library only, Python 3.10+. Each method is one operation of openapi.json
 (`import_from`: one `import_runs` call per 10,000 rows). Errors raise RunLabError with the
 HTTP status, RunLab's message and the request id. Reads, and the writes RunLab stores only
-once (plan, record / result, import, compare, work), are retried on connection errors and on
-429, 502, 503 and 504: after RunLab's Retry-After when it sends one (at most 60 s), else with
-exponential backoff. Starting a study is never retried.
+once (plan, record / result, import, compare, compare_evals, work, link), are retried on
+connection errors and on 429, 502, 503 and 504: after RunLab's Retry-After when it sends one
+(at most 60 s), else with exponential backoff. Starting a study is never retried.
 """
 
 from __future__ import annotations
@@ -70,8 +70,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-__all__ = ["RunLab", "RunLabError", "login", "result_line"]
-__version__ = "0.4.9"
+__all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
+__version__ = "0.4.10"
 
 DEFAULT_URL = "https://runlab.tools"
 

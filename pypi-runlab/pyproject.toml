@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "runlab"
-version = "0.0.1"
+version = "0.0.2"
 description = "RunLab's Python client. This package has no code: it installs runlab-client."
 readme = "README.md"
 requires-python = ">=3.10"

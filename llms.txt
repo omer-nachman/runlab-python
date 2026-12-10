@@ -1,33 +1,31 @@
 # runlab-client
 
-> Python client and HTTP spec for the RunLab research API, for AI researchers, ML engineers
+> Python client, CLI, and HTTP spec for the RunLab research API, for AI researchers, ML engineers,
 > and their coding agents: did a change actually help? Pre-register an A-vs-B comparison, record
-> each seed's metric, and get a verdict. The verdict comes from a paired test with a 95 %
-> confidence interval, checked against the plan. It refuses a misleading comparison and says
-> which wins a write-up may quote. The client uses only the standard library. Get started:
-> `pip install -U runlab-client` in a venv or conda env (installs, or upgrades an older copy),
-> then `runlab demo` (sign in with GitHub, then a first verdict on simulated numbers) or
-> `runlab login`. No venv, Python older than 3.10, or pip says "externally-managed-environment":
-> `uv tool install -U --force runlab-client` installs the command (uv fetches Python 3.10+), and
-> code still needs `pip install -U runlab-client` in its own environment to import
-> `runlab_client`. `RunLab()` then needs no settings (in CI: env RUNLAB_TOKEN, RUNLAB_URL; in
-> GitHub Actions on a repository of your own account, `runlab verdict` can run keyless with
-> `id-token: write`).
+> or import per-seed metrics, and get a paired 95 % confidence interval checked against the plan
+> and project-wide false discovery rate. Zero dependencies (Python 3.10+ standard library only).
+> Get started: `pip install -U runlab-client && runlab demo` (or `runlab login`; where pip refuses,
+> `uv tool install -U --force runlab-client`). `RunLab()` uses the saved key, `RUNLAB_TOKEN` /
+> `RUNLAB_URL`, or keyless GitHub Actions OIDC (`id-token: write`).
 
 ## Docs
 
-- [README](https://github.com/omer-nachman/runlab-python/blob/main/README.md): get started (`runlab demo`), quickstart, the loop, verdict codes, studies (also `runlab worker`: seeds on your machine), errors, client reference
-- [README, Pull-request check](https://github.com/omer-nachman/runlab-python/blob/main/README.md#pull-request-check-runlab-verdict): `runlab verdict`, a check that records the seeds, compares and passes or fails a pull request; the spec `.runlab/verdict.yml` is read from the base commit
-- [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md): how a coding agent should run the loop and report the result
-- [README, Import runs](https://github.com/omer-nachman/runlab-python/blob/main/README.md#import-runs-you-already-have-wb-mlflow-csv): `runlab import wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT` or a `.csv` file, read on your machine with your own tracker sign-in; unfinished runs left out
-- [README, MCP tools](https://github.com/omer-nachman/runlab-python/blob/main/README.md#mcp-tools-runlab-mcp): `runlab-client mcp`, the verdict tools for a coding agent over MCP (stdio), with `pip install 'runlab-client[mcp]'`
-- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 16 operations under /api/v1, bearer-token auth
+- [README](https://github.com/omer-nachman/runlab-python/blob/main/README.md): get started (`runlab demo`), quickstart, verdict rules & scale/margins, importing W&B/MLflow/CSV runs, sequential studies (`runlab worker`), PR checks, MCP tools, Python & CLI reference
+- [README, Import runs](https://github.com/omer-nachman/runlab-python/blob/main/README.md#import-runs-you-already-have-wb-mlflow-csv): `runlab import wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT`, or a `.csv` file, read locally with your own tracker sign-in; unfinished runs left out
+- [README, Pull-request check](https://github.com/omer-nachman/runlab-python/blob/main/README.md#pull-request-check-runlab-verdict): `runlab verdict` (GitHub Actions / `runlab-action`) and the GitHub App (`runlab link`), reading `.runlab/verdict.yml` from the base commit
+- [README, Coding agents & MCP](https://github.com/omer-nachman/runlab-python/blob/main/README.md#coding-agents--mcp): `runlab-client mcp` stdio tools (`pip install -U 'runlab-client[mcp]'`)
+- [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md): rules for coding agents running the plan → record/import → compare → report loop
+- [API reference (HTML)](https://omer-nachman.github.io/runlab-python/api.html): rendered OpenAPI documentation
+- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 16 operations under `/api/v1` (plans, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, reports, studies, repo links), bearer-token auth
 
 ## Examples
 
-- [quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): plan, 10 seeds per arm, compare
-- [curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the same loop with curl
+- [quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): plan, 10 seeds per arm, compare, report
+- [curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the same 4-step loop over plain HTTP with curl
 
 ## Optional
 
-- [Client source](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/__init__.py): about 2,400 lines in four files (`__init__.py`, `verdict.py`, `trackers.py`, the W&B / MLflow / CSV import, and `mcp_server.py`, the optional MCP tools)
+- [Client (`__init__.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/__init__.py): `RunLab` HTTP client, login flow, `runlab worker`, and CLI
+- [Tracker import (`trackers.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/trackers.py): `runlab import` for W&B, MLflow, and CSV files
+- [PR check (`verdict.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/verdict.py): `runlab verdict` spec loader, comparison runner, and GitHub check poster
+- [MCP tools (`mcp_server.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/mcp_server.py): optional stdio MCP tools (`runlab-client[mcp]`)

@@ -1,15 +1,19 @@
 # runlab
 
-This package holds the name `runlab` on PyPI. It contains no code: installing it installs
-[`runlab-client`](https://pypi.org/project/runlab-client/), the Python client for the RunLab
-HTTP API.
+**Did my change actually help?** RunLab compares a change against its baseline across random seeds
+and returns a verdict you can quote — built for AI researchers, ML engineers, and their coding
+agents.
+
+This package installs [`runlab-client`](https://pypi.org/project/runlab-client/) (Python 3.10+,
+zero dependencies):
 
 ```bash
-pip install runlab-client
+pip install -U runlab-client
+runlab demo
 ```
 
 ```python
 from runlab_client import RunLab
 ```
 
-Docs, the OpenAPI spec and examples: https://github.com/omer-nachman/runlab-python
+[Docs & examples](https://github.com/omer-nachman/runlab-python) · [API reference](https://omer-nachman.github.io/runlab-python/api.html) · [PyPI (`runlab-client`)](https://pypi.org/project/runlab-client/)

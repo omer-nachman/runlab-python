@@ -4,6 +4,27 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.10 (2026-12-10)
+
+### Added
+- MCP tools `plan_study` and `compare` now expose `scale`, `rope`, and `margin_pct` (matching
+  `RunLab.plan`, `RunLab.compare`, and `AGENTS.md`).
+- `__all__` in `runlab_client` now exports `config_dir` and `saved_login`.
+
+### Fixed
+- `openapi.json`: fixed invalid `workOnStudy` request example (`RESULT: <arm> ...` syntax),
+  documented `runlab login` in `info.description`, renamed `<experiment>` to `<arm>` in
+  `recordResults`, and added concrete 200 response examples to all 16 operations.
+- `mcp_server.py`: `compare` tool docstring now names the actual verdict values
+  (`no_detectable_difference`, `equivalent`, `non_inferior`).
+- `verdict.py`: 401 hint now names `RUNLAB_TOKEN` and keyless `permissions: id-token: write`
+  (replacing the stale `RUNLAB_KEY` reference) and uses `arm` terminology.
+- Docs and examples (`README.md`, `AGENTS.md`, `llms.txt`, `examples/curl.sh`, `__init__.py`,
+  `__main__.py`): added workflow router, `runlab-action` snippet, chooser table, and `scale` /
+  `margin_pct` / `413` / `link`-retry details; resolved `Known limits` contradiction and
+  collapsed raw-scale simulation benchmarks under `#known-limits`; defaulted `RUNLAB_URL` and
+  added step 4 (`GET /research/report`) in `examples/curl.sh`.
+
 ## 0.4.9 (2026-12-10)
 
 ### Added

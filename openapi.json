@@ -4,7 +4,7 @@
     "title": "RunLab research API",
     "version": "0.1.0",
     "summary": "Pre-register a comparison, record per-seed results, get a verdict you can quote.",
-    "description": "Did my change actually help? Record each seed's metric for two arms (the change and its\nbaseline), then ask for a verdict: a paired test across seeds with its 95 % confidence\ninterval, checked against the plan you registered before the seeds ran.\n\n**Auth.** Every call needs `Authorization: Bearer <token>`, your API token. An `agent`\ntoken (the usual one for researchers and their coding agents) may call every operation here.\n\n**Requests.** Bodies are JSON (`Content-Type: application/json`, at most 64 KiB unless the\noperation names more: recordResults and compareEvals 4 MiB, importRuns 2 MiB). Every\nresponse carries `X-Request-Id` (yours, if you sent one); quote it when you report a\nproblem. Errors are `{\"error\": \"<what is wrong>\"}` with status 400 (bad input), 401 (no or\nbad token), 403 (role too low), 404 (no such id) or 413 (body too large).\n\n**Stability.** `/api/v1` changes only by adding fields and operations.\n\nPython client, guide and examples: https://github.com/omer-nachman/runlab-python",
+    "description": "Did my change actually help? Record each seed's metric for two arms (the change and its\nbaseline), then ask for a verdict: a paired test across seeds with its 95 % confidence\ninterval, checked against the plan you registered before the seeds ran.\n\n**Auth.** Every call needs `Authorization: Bearer <token>`, your API token. Run\n`pip install -U runlab-client && runlab login` to sign in with GitHub and save a key at\n`~/.config/runlab/token`. An `agent` token (the usual one for researchers and their coding\nagents) may call every operation here.\n\n**Requests.** Bodies are JSON (`Content-Type: application/json`, at most 64 KiB unless the\noperation names more: recordResults and compareEvals 4 MiB, importRuns 2 MiB). Every\nresponse carries `X-Request-Id` (yours, if you sent one); quote it when you report a\nproblem. Errors are `{\"error\": \"<what is wrong>\"}` with status 400 (bad input), 401 (no or\nbad token), 403 (role too low), 404 (no such id) or 413 (body too large).\n\n**Stability.** `/api/v1` changes only by adding fields and operations.\n\nPython client, guide and examples: https://github.com/omer-nachman/runlab-python",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -251,6 +251,33 @@
                       "description": "The plan in words."
                     }
                   }
+                },
+                "example": {
+                  "plan": {
+                    "project": "resnet-aug",
+                    "treatment": "mixup",
+                    "baseline": "baseline",
+                    "metric": "acc",
+                    "statement": "mixup raises top-1 accuracy",
+                    "n_min": 2,
+                    "n_max": 10,
+                    "alpha": 0.05,
+                    "direction": "higher",
+                    "stopping": {
+                      "rule": "fixed"
+                    },
+                    "sha256": "9f4c2e1b8a04d5c6e7f8091a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c",
+                    "versions": 1,
+                    "registered_at": 1764000000.0
+                  },
+                  "power_check": {
+                    "result": "unknown",
+                    "n_max": 10,
+                    "pilot_seeds": 0,
+                    "min_power": 0.8,
+                    "why": "no pilot seeds yet"
+                  },
+                  "text": "Plan registered: mixup vs baseline on acc (higher is better), n_max=10, stopping=fixed"
                 }
               }
             }
@@ -418,7 +445,7 @@
           "comparisons"
         ],
         "summary": "Record per-seed results",
-        "description": "Stores `RESULT:` lines, one metric value of one arm on one seed per line:\n\n    RESULT: <experiment> <metric>=<number> seed=<n> [<param>=<value> ...]\n\nNames use letters, digits, `_`, `.` and `-` (experiment names start with a letter).\nLines that do not start with `RESULT:` are ignored, so you can send a training log as\nis. If any RESULT line is malformed nothing is stored (400). Sending the same line again\nstores nothing (`already`), so retrying is safe.\n\nKeep an arm's params identical across its seeds: different params make an arm several\nconfigurations, and a comparison whose arms differ by more than 1.25x in configurations\nis refused (`refused_by: equal_budget`).\n\nRole: agent or above.",
+        "description": "Stores `RESULT:` lines, one metric value of one arm on one seed per line:\n\n    RESULT: <arm> <metric>=<number> seed=<n> [<param>=<value> ...]\n\nNames use letters, digits, `_`, `.` and `-` (arm names start with a letter).\nLines that do not start with `RESULT:` are ignored, so you can send a training log as\nis. If any RESULT line is malformed nothing is stored (400). Sending the same line again\nstores nothing (`already`), so retrying is safe.\n\nKeep an arm's params identical across its seeds: different params make an arm several\nconfigurations, and a comparison whose arms differ by more than 1.25x in configurations\nis refused (`refused_by: equal_budget`).\n\nRole: agent or above.",
         "x-runlab-role": "agent",
         "parameters": [],
         "responses": {
@@ -1842,6 +1869,31 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "project": "resnet-aug",
+                  "stale": 0,
+                  "verdicts": [
+                    {
+                      "id": 42,
+                      "ts": 1764003600.0,
+                      "project": "resnet-aug",
+                      "a": "mixup",
+                      "b": "baseline",
+                      "metric": "acc",
+                      "verdict": "a_better",
+                      "diff": 0.0178,
+                      "ci": [
+                        0.0094,
+                        0.0262
+                      ],
+                      "p": 0.00098,
+                      "n_a": 10,
+                      "n_b": 10,
+                      "text": "mixup vs baseline on acc (higher is better): mixup is better",
+                      "stale": false
+                    }
+                  ]
                 }
               }
             }
@@ -2003,6 +2055,38 @@
                         }
                       }
                     }
+                  }
+                },
+                "example": {
+                  "id": 42,
+                  "project": "resnet-aug",
+                  "a": "mixup",
+                  "b": "baseline",
+                  "metric": "acc",
+                  "verdict": "a_better",
+                  "words": "mixup is better",
+                  "ts": 1764003600.0,
+                  "seeds": [
+                    {
+                      "seed": 0,
+                      "a": 0.912,
+                      "b": 0.897,
+                      "d": 0.015
+                    },
+                    {
+                      "seed": 1,
+                      "a": 0.918,
+                      "b": 0.899,
+                      "d": 0.019
+                    }
+                  ],
+                  "check": {
+                    "diff": 0.017,
+                    "agrees": true
+                  },
+                  "now": {
+                    "status": "unchanged",
+                    "verdict": "a_better"
                   }
                 }
               }
@@ -2193,6 +2277,28 @@
                       "type": "string"
                     }
                   }
+                },
+                "example": {
+                  "project": "resnet-aug",
+                  "m": 1,
+                  "quotable": 1,
+                  "quotable_with_caveat": 0,
+                  "not_quotable": 0,
+                  "claims": [
+                    {
+                      "id": 42,
+                      "a": "mixup",
+                      "b": "baseline",
+                      "metric": "acc",
+                      "verdict": "a_better",
+                      "status": "quotable",
+                      "why": [],
+                      "caveats": [],
+                      "next": "",
+                      "quote": "mixup − baseline on acc = +0.0178 (95 % CI [+0.0094, +0.0262]; paired t, p = 0.00098, n = 10)"
+                    }
+                  ],
+                  "text": "quotable: mixup − baseline on acc = +0.0178 (95 % CI [+0.0094, +0.0262]; paired t, p = 0.00098, n = 10)"
                 }
               }
             }
@@ -2237,6 +2343,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Study"
+                },
+                "example": {
+                  "id": "st_01abc234",
+                  "state": "running",
+                  "project": "resnet-aug",
+                  "a": "mixup",
+                  "b": "baseline",
+                  "metric": "acc",
+                  "mode": "hosted",
+                  "command": "train",
+                  "max_usd": 5.0,
+                  "usd_per_hour": 0.8,
+                  "n_max": 20,
+                  "started_at": 1764000000.0,
+                  "deadline_at": 1764022500.0,
+                  "ended_at": null,
+                  "decision": null,
+                  "winner": null,
+                  "pairs": 0,
+                  "usd": 0.0,
+                  "detail": ""
                 }
               }
             }
@@ -2399,6 +2526,31 @@
                       }
                     }
                   }
+                },
+                "example": {
+                  "studies": [
+                    {
+                      "id": "st_01abc234",
+                      "state": "decided",
+                      "project": "resnet-aug",
+                      "a": "mixup",
+                      "b": "baseline",
+                      "metric": "acc",
+                      "mode": "worker",
+                      "command": "",
+                      "max_usd": 5.0,
+                      "usd_per_hour": 0.8,
+                      "n_max": 20,
+                      "started_at": 1764000000.0,
+                      "deadline_at": null,
+                      "ended_at": 1764002470.0,
+                      "decision": "A",
+                      "winner": "mixup",
+                      "pairs": 6,
+                      "usd": 0.5496,
+                      "detail": ""
+                    }
+                  ]
                 }
               }
             }
@@ -2493,6 +2645,40 @@
                       "description": "With a null `pair` while running: ask again after this many seconds."
                     }
                   }
+                },
+                "example": {
+                  "study": {
+                    "id": "st_01abc234",
+                    "state": "running",
+                    "project": "resnet-aug",
+                    "a": "mixup",
+                    "b": "baseline",
+                    "metric": "acc",
+                    "mode": "worker",
+                    "command": "",
+                    "max_usd": 5.0,
+                    "usd_per_hour": 0.8,
+                    "n_max": 20,
+                    "started_at": 1764000000.0,
+                    "deadline_at": null,
+                    "ended_at": null,
+                    "decision": null,
+                    "winner": null,
+                    "pairs": 1,
+                    "usd": 0.0917,
+                    "detail": ""
+                  },
+                  "pair": {
+                    "seed": 1,
+                    "arms": [
+                      "baseline",
+                      "mixup"
+                    ],
+                    "params": {
+                      "baseline": {},
+                      "mixup": {}
+                    }
+                  }
                 }
               }
             }
@@ -2567,7 +2753,7 @@
                   },
                   "results": {
                     "type": "string",
-                    "description": "The pair's RESULT lines (resultLine), one per line, with this `seed`."
+                    "description": "The pair's RESULT lines (`result_line`), one per line, with this `seed`."
                   },
                   "failed": {
                     "type": "array",
@@ -2592,7 +2778,7 @@
               "example": {
                 "worker": "gpu-box-1",
                 "seed": 0,
-                "results": "RESULT experiment=mixup seed=0 acc=0.85\nRESULT experiment=baseline seed=0 acc=0.80",
+                "results": "RESULT: mixup acc=0.85 seed=0\nRESULT: baseline acc=0.80 seed=0",
                 "failed": [],
                 "wall_s": 412.5
               }
@@ -2628,6 +2814,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Study"
+                },
+                "example": {
+                  "id": "st_01abc234",
+                  "state": "decided",
+                  "project": "resnet-aug",
+                  "a": "mixup",
+                  "b": "baseline",
+                  "metric": "acc",
+                  "mode": "worker",
+                  "command": "",
+                  "max_usd": 5.0,
+                  "usd_per_hour": 0.8,
+                  "n_max": 20,
+                  "started_at": 1764000000.0,
+                  "deadline_at": null,
+                  "ended_at": 1764002470.0,
+                  "decision": "A",
+                  "winner": "mixup",
+                  "pairs": 6,
+                  "usd": 0.5496,
+                  "detail": ""
                 }
               }
             }

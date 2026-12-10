@@ -6,7 +6,7 @@
    a pull request cannot loosen the test it is judged by. No spec there: a neutral check.
 2. When the spec lists `paths` and the pull request changes none of them: a neutral check,
    nothing recorded.
-3. Records the RESULT lines of each `--results` file (`--arm` renames their experiment).
+3. Records the RESULT lines of each `--results` file (`--arm` renames their arm).
 4. Compares each row of `checks` (`RunLab.compare`) and holds its verdict to the row's
    `expect`.
 5. Writes the table (difference, its CI, p, seeds, verdict) to the job summary and, with
@@ -396,7 +396,7 @@ _LINE = re.compile(r"^\s*RESULT:\s*(\S+)(.*)$")
 
 
 def result_lines(src: Source, ctx: Context) -> list[str]:
-    """The RESULT lines of `src`'s files (other lines are dropped), their experiment renamed
+    """The RESULT lines of `src`'s files (other lines are dropped), their arm renamed
     to `src.arm` when given. SpecError when a pattern matches no file."""
     arm = ctx.fill(src.arm, "--arm") if src.arm else ""
     out: list[str] = []
@@ -622,8 +622,8 @@ def run(args: Any, ctx: Context | None = None, rl: RunLab | None = None) -> int:
     except (RunLabError, GitHubError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         if isinstance(exc, RunLabError) and exc.status == 401:
-            print("hint: set RUNLAB_TOKEN (in Actions: the RUNLAB_KEY secret) to a key from "
-                  "`runlab login`", file=sys.stderr)
+            print("hint: set RUNLAB_TOKEN to a key from `runlab login` (or in GitHub Actions, "
+                  "grant `permissions: id-token: write` for keyless sign-in)", file=sys.stderr)
         return EXIT_ERROR
     print(text)
     _append("GITHUB_STEP_SUMMARY", text)
@@ -643,7 +643,7 @@ def add_parser(sub: Any) -> None:
         "Exit 0: as expected or not needed; 4: a check failed; 2: an error.")
     v.add_argument("--results", action="append", default=[], metavar='"GLOB [--project P] '
                    '[--arm A]"', help="files whose RESULT lines to record first (repeatable); "
-                   "--arm renames their experiment, e.g. --arm 'pr-{pr}-{sha7}'")
+                   "--arm renames their arm, e.g. --arm 'pr-{pr}-{sha7}'")
     v.add_argument("--spec", default=DEFAULT_SPEC, help=f"the spec's path (default: "
                    f"{DEFAULT_SPEC})")
     v.add_argument("--spec-from", choices=("base", "head"), default="base",
