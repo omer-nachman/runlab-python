@@ -13,10 +13,11 @@
 - [README](https://github.com/omer-nachman/runlab-python/blob/main/README.md): get started (`runlab demo`), quickstart, verdict rules & scale/margins, importing W&B/MLflow/CSV runs, sequential studies (`runlab worker`), PR checks, MCP tools, Python & CLI reference
 - [README, Import runs](https://github.com/omer-nachman/runlab-python/blob/main/README.md#import-runs-you-already-have-wb-mlflow-csv): `runlab import wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT`, or a `.csv` file, read locally with your own tracker sign-in; unfinished runs left out
 - [README, Pull-request check](https://github.com/omer-nachman/runlab-python/blob/main/README.md#pull-request-check-runlab-verdict): `runlab verdict` (GitHub Actions / `runlab-action`) and the GitHub App (`runlab link`), reading `.runlab/verdict.yml` from the base commit
+- [README, Research requests](https://github.com/omer-nachman/runlab-python/blob/main/README.md#research-requests-a-price-first-an-answer-you-can-check): `ask(...)`, a price before anything runs (the chance of a decision within your dollar cap), then a decision and a deliverable anyone can verify
 - [README, Coding agents & MCP](https://github.com/omer-nachman/runlab-python/blob/main/README.md#coding-agents--mcp): `runlab-client mcp` stdio tools (`pip install -U 'runlab-client[mcp]'`)
 - [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md): rules for coding agents running the plan → record/import → compare → report loop
 - [API reference (HTML)](https://omer-nachman.github.io/runlab-python/api.html): rendered OpenAPI documentation
-- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 16 operations under `/api/v1` (plans, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, reports, studies, repo links), bearer-token auth
+- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 24 operations under `/api/v1` (plans, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, reports, studies, research requests, repo links), bearer-token auth
 
 ## Examples
 

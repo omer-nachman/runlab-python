@@ -4,6 +4,18 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.11 (2026-12-11)
+
+### Added
+- Research requests: ask "does `change` beat `baseline` on `metric` within `max_usd`?", get a
+  price before anything runs, then an answer you can check. `ask(...)` files, registers, runs
+  (on this machine with `cmd=`, or a hosted `command=`) and waits; each step is also a method:
+  `file_request`, `register_request`, `start_request`, `research_request`,
+  `research_requests`, `wait_request`, `deliverable`, `verify_deliverable`,
+  `request_templates`. The quote is the chance the study's own sequential test decides within
+  the cap, from simulation; an `unlikely` request is declined and costs nothing. Eight new
+  operations in openapi.json (tag `requests`), 24 in all.
+
 ## 0.4.10 (2026-12-10)
 
 ### Added

@@ -271,6 +271,57 @@ in `params` and `arm_params` allow letters, digits, and `_.:+=-` only.
 
 </details>
 
+### Research requests: a price first, an answer you can check
+
+A request asks one question, "does `change` beat `baseline` on `metric` within `max_usd`?",
+and is priced before anything runs. The quote simulates the study's own sequential test:
+`p_decided` is the chance it decides within the cap, `usd_mean` / `usd_p90` what it would
+spend, `n_cap` the most seed pairs it may run. A seed pair is priced
+`2 × hours_per_run × usd_per_hour`; the cap must buy at least 3 pairs.
+
+```python
+r = rl.ask("resnet-aug", "mixup", "baseline", "acc", max_usd=5, hours_per_run=0.2,
+           cmd="python train.py --arm {arm} --seed {seed}", usd_per_hour=0.8)
+print(r["quote"]["status"], r["decision"]["outcome"], r["decision"]["spent_usd"])
+# e.g. likely win_pending_audit 2.56
+d = rl.deliverable(r["id"])                 # request, quote, plan, per-seed values, decision
+print(rl.verify_deliverable(d)["status"])   # pass: hash, spend <= cap, plan and test recomputed
+```
+
+`ask` files, registers, starts and waits. With `cmd` the seeds run on this machine (as in
+`run_worker`); without it, name a hosted `command=`. The same steps one at a time:
+`file_request` → `register_request` → `start_request` → `wait_request` → `deliverable`.
+
+- `effect` (the smallest gain worth finding) and `sd` (the per-seed spread of the gain) set the
+  quote; without them both come from runs already recorded for the two arms (≥ 2 seeds each).
+- `quote["status"]`: `likely` (P(decide) ≥ 80 %), `coin_flip` (≥ 50 %) or `unlikely`. An
+  `unlikely` request is declined at registration and costs nothing; `decision["reason"]` names
+  the cap that would make a decision likely. Pass `anyway=True` to run it all the same.
+- Registering fixes the plan (`plan["sha256"]`) before any seed runs. A pair starts only while
+  a pair at the mean run time so far fits under the cap; spending more than `max_usd` anyway
+  (a pair far longer than declared) is reported as the outcome `over_budget`.
+- `verify_deliverable` recomputes the always-valid test from the deliverable's per-seed values;
+  any edit to its `body` fails the `sha256` check.
+- `request_templates()` lists named starting points (e.g. `ablation`) for `template=`.
+
+<details>
+<summary>Request outcomes (<code>supported</code>, <code>win_pending_audit</code>, <code>no_effect</code>, …)</summary>
+
+| `decision["outcome"]` | Meaning |
+|---|---|
+| `supported` | The change won, and a re-run on fresh seeds agreed. |
+| `win_pending_audit` | The change won; the re-run on fresh seeds has not finished. |
+| `not_replicated` | The change won, but the re-run did not agree. |
+| `refused` | A reviewer found a flaw in the win; the deliverable names it. |
+| `worse` | The baseline won. |
+| `no_effect` | Stopped as futile at this cap, or equivalent within the margin. |
+| `inconclusive` | The cap or `n_cap` came first; the always-valid interval at the stop is reported. |
+| `over_budget` | Spent more than `max_usd`, whatever the data say. |
+| `declined` | The quote said a decision within the cap was unlikely; nothing ran. |
+| `error` | The run ended without a decision. |
+
+</details>
+
 ## Pull-request check: `runlab verdict`
 
 `runlab verdict` turns a comparison into a GitHub pull-request check (difference, 95% CI, and
@@ -468,6 +519,12 @@ calls any operation directly).
 | `work(id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |
 | `start_study(project, command, a, b, metric, max_usd, *, params=None, arm_params=None)` | Hosted study |
 | `study(id)`, `studies(project="", limit=50)`, `wait_study(id, timeout=86400, poll_s=30)` | One study, list of studies, or poll until ended |
+| `ask(project, change, baseline, metric, max_usd, hours_per_run, *, cmd=None, anyway=False, timeout=86400, poll_s=30, log=None, **options)` | File, register, start and wait in one call; the request as it ended (see [Research requests](#research-requests-a-price-first-an-answer-you-can-check)) |
+| `file_request(project, change, baseline, metric, max_usd, hours_per_run, *, command=None, cmd=None, usd_per_hour=None, effect=None, sd=None, alpha=None, hypothesis=None, template=None)` | The request in state `quoted`, with its `quote` |
+| `register_request(id, *, anyway=False)`, `start_request(id, *, worker=False, params=None, arm_params=None)` | The request (`registered` or `declined`); `request` and `study` |
+| `research_request(id)`, `research_requests(project="", limit=50)`, `wait_request(id, timeout=86400, poll_s=30)` | One request, list of requests, or poll until it ends |
+| `deliverable(id)`, `verify_deliverable(d)` | `format`, `body`, `sha256`; `status`, `failed`, `checks` |
+| `request_templates()` | Templates by name: `about`, `max_usd`, `alpha`, `hypothesis` |
 | `link(repo, projects=None, *, replace=False)` | `id`, `repo`, `projects`, `replaced` |
 | `links()`, `unlink(id)` | List of your links; `unlinked` |
 
@@ -480,14 +537,15 @@ interactive login flow and saves the key; `saved_login()` and `config_dir()` ins
 
 Failures raise `RunLabError` with `.status` (HTTP code, or `0` if unreachable), `.message`, and
 `.request_id` (quote it when reporting an issue): `400` bad input or refused action (suggests close
-matches for typos), `401` missing/invalid token, `403` role too low, `404` unknown verdict or study
-id, `413` body too large (`record` / `compare_evals`: 4 MiB, `import_runs`: 2 MiB, other calls:
-64 KiB — split larger batches across calls).
+matches for typos), `401` missing/invalid token, `403` role too low, `404` unknown verdict, study or
+request id, `413` body too large (`record` / `compare_evals`: 4 MiB, `import_runs`: 2 MiB, other
+calls: 64 KiB — split larger batches across calls).
 
 Reads and idempotent writes (`plan`, `record`/`result`, `import_runs`/`import_from`, `compare`,
-`compare_evals`, `work`, `link`) retry up to 3 times on connection errors and 429/502/503/504,
-respecting `Retry-After` (up to 60 s) or backing off 0.5, 1, and 2 s. `start_study` and
-`start_worker_study` are never retried.
+`compare_evals`, `work`, `link`, `verify_deliverable`) retry up to 3 times on connection errors
+and 429/502/503/504, respecting `Retry-After` (up to 60 s) or backing off 0.5, 1, and 2 s.
+`start_study`, `start_worker_study`, `file_request`, `register_request` and `start_request` are
+never retried.
 
 ## Versioning and 1.0
 

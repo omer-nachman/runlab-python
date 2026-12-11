@@ -71,7 +71,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.10"
+__version__ = "0.4.11"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -516,6 +516,111 @@ class RunLab:
             if time.monotonic() + poll_s > deadline:
                 raise TimeoutError(f"study {study_id} still running after {timeout:.0f}s")
             time.sleep(poll_s)
+
+
+    # ------------------------------------------------------- research requests
+
+    def file_request(self, project: str, change: str, baseline: str, metric: str,
+                     max_usd: float, hours_per_run: float, *, command: str | None = None,
+                     cmd: str | None = None, usd_per_hour: float | None = None,
+                     effect: float | None = None, sd: float | None = None,
+                     alpha: float | None = None, hypothesis: str | None = None,
+                     template: str | None = None) -> dict[str, Any]:
+        """Ask "does `change` beat `baseline` on `metric` within `max_usd`?" and get the
+        request, state `quoted`, priced before anything runs: `quote["p_decided"]` is the
+        chance the run's own sequential test decides within the cap. Hosted: name one of your
+        training `command`s. On your machine: give `cmd` (with {arm} and {seed}) and
+        `usd_per_hour`, what an hour of it costs. Nothing runs until `start_request`."""
+        body: dict[str, Any] = {"project": project, "change": change, "baseline": baseline,
+                                "metric": metric, "max_usd": max_usd,
+                                "hours_per_run": hours_per_run}
+        if cmd is not None:
+            body.update(worker=True, cmd=cmd, usd_per_hour=usd_per_hour)
+        for k, v in (("command", command), ("effect", effect), ("sd", sd), ("alpha", alpha),
+                     ("hypothesis", hypothesis), ("template", template)):
+            if v is not None:
+                body[k] = v
+        return self.request("POST", "/research/requests", body)
+
+    def request_templates(self) -> dict[str, dict[str, Any]]:
+        """The templates `file_request(template=...)` may name, e.g. `ablation`."""
+        return self.request("GET", "/research/request-templates")["templates"]
+
+    def register_request(self, request_id: str, *, anyway: bool = False) -> dict[str, Any]:
+        """Fix a quoted request's plan before any seed runs. A quote of `unlikely` declines
+        it (state `declined`, with the cap that would do) unless `anyway`."""
+        return self.request("POST", f"{_req(request_id)}/register",
+                            {"anyway": True} if anyway else {})
+
+    def start_request(self, request_id: str, *, worker: bool = False,
+                      params: dict[str, Any] | None = None,
+                      arm_params: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Run a registered request; returns `{"request", "study"}`. `worker=True`: your
+        machine runs it, `run_worker(study["id"], cmd)`. A refusal raises RunLabError (400)
+        before anything runs. Never retried."""
+        body: dict[str, Any] = {"worker": True} if worker else {}
+        if params:
+            body["params"] = params
+        if arm_params:
+            body["arm_params"] = arm_params
+        return self.request("POST", f"{_req(request_id)}/start", body)
+
+    def research_request(self, request_id: str) -> dict[str, Any]:
+        """One request (`req_...`): its quote, plan, study and, once decided, `decision`."""
+        return self.request("GET", _req(request_id))
+
+    def research_requests(self, project: str = "", limit: int = 50) -> list[dict[str, Any]]:
+        """Requests, newest first, one row each."""
+        return self.request("GET", "/research/requests", params={
+            "project": project or None, "limit": limit})["requests"]
+
+    def wait_request(self, request_id: str, timeout: float = 24 * 3600,
+                     poll_s: float = 30.0) -> dict[str, Any]:
+        """Poll until the request is no longer `registered` or `running` and return it.
+        Raises TimeoutError after `timeout` seconds (the request keeps running)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            r = self.research_request(request_id)
+            if r.get("state") not in ("registered", "running"):
+                return r
+            if time.monotonic() + poll_s > deadline:
+                raise TimeoutError(f"request {request_id} still {r.get('state')} after "
+                                   f"{timeout:.0f}s")
+            time.sleep(poll_s)
+
+    def deliverable(self, request_id: str) -> dict[str, Any]:
+        """A decided request's deliverable: `format`, `body` (request, quote, plan and its
+        text, decision, per-seed paired differences) and `sha256` over `body`."""
+        return self.request("GET", f"{_req(request_id)}/deliverable")
+
+    def verify_deliverable(self, deliverable: dict[str, Any]) -> dict[str, Any]:
+        """Recompute what a deliverable claims (hash, spend <= cap, the test from its
+        per-seed values, the plan's hash): `status` pass or fail, `failed`, `checks`."""
+        return self.request("POST", "/research/requests/verify", {"deliverable": deliverable},
+                            retry=True)
+
+    def ask(self, project: str, change: str, baseline: str, metric: str, max_usd: float,
+            hours_per_run: float, *, cmd: str | None = None, anyway: bool = False,
+            timeout: float = 24 * 3600, poll_s: float = 30.0, log: Any = None,
+            **options: Any) -> dict[str, Any]:
+        """One call from question to decided request: `file_request`, `register_request`,
+        `start_request`, then wait. With `cmd` the seeds run here (`run_worker`; give
+        `usd_per_hour`); else name a hosted `command`. Returns the request as it ended:
+        `declined` when the quote is unlikely (unless `anyway`), else `decision["outcome"]`.
+        `options`: file_request's keyword arguments."""
+        r = self.file_request(project, change, baseline, metric, max_usd, hours_per_run,
+                              cmd=cmd, **options)
+        r = self.register_request(r["id"], anyway=anyway)
+        if r.get("state") != "registered":
+            return r
+        out = self.start_request(r["id"], worker=cmd is not None)
+        if cmd is not None:
+            self.run_worker(out["study"]["id"], cmd, timeout=None, log=log)
+        return self.wait_request(r["id"], timeout=timeout, poll_s=poll_s)
+
+
+def _req(request_id: str) -> str:
+    return f"/research/requests/{urllib.parse.quote(request_id, safe='')}"
 
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\Z")

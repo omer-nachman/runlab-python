@@ -44,6 +44,10 @@
       "description": "Let RunLab run the seeds of a planned comparison under a dollar cap."
     },
     {
+      "name": "requests",
+      "description": "Ask whether a change helps, get a price first, and receive an answer you can check."
+    },
+    {
       "name": "repositories",
       "description": "Link a GitHub repository so the RunLab GitHub App checks its pull requests."
     }
@@ -2872,6 +2876,1399 @@
         }
       }
     },
+    "/api/v1/research/requests": {
+      "post": {
+        "operationId": "fileRequest",
+        "tags": [
+          "requests"
+        ],
+        "summary": "Ask whether a change beats a baseline, and get its price",
+        "description": "\"Does `change` beat `baseline` on `metric` within `max_usd`?\" The answer is the request,\nstate `quoted`, priced before anything runs: `quote.p_decided` is the chance the run's\nown always-valid test decides within the cap, from simulating it at `effect` and `sd`,\nwith the expected spend. Nothing runs and nothing is spent until startRequest.\n\nHosted: name one of your training commands (`command`); RunLab runs it at that\ncommand's price per hour. Worker (`worker: true`): your machine runs `cmd`, which holds\n`{arm}` and `{seed}`, priced at your `usd_per_hour`. A `template` (listRequestTemplates)\nfills the fields the body leaves out. Then registerRequest and startRequest.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRequest"
+                },
+                "example": {
+                  "id": "req_af7b8fa4acdd",
+                  "state": "quoted",
+                  "request": {
+                    "alpha": 0.05,
+                    "asker": "api",
+                    "baseline": "base",
+                    "change": "mixup",
+                    "cmd": "python train.py --arm {arm} --seed {seed}",
+                    "effect": 0.02,
+                    "hours_per_run": 0.25,
+                    "hypothesis": "mixup is better than base on acc",
+                    "max_usd": 5.0,
+                    "metric": "acc",
+                    "mode": "worker",
+                    "project": "resnet-aug",
+                    "sd": 0.01,
+                    "source": "api",
+                    "usd_per_hour": 1.2
+                  },
+                  "quote": {
+                    "budget_usd": 4.4,
+                    "effect": 0.02,
+                    "headroom_usd": 0.6,
+                    "n_cap": 7,
+                    "need": null,
+                    "p_decided": 0.83,
+                    "p_decided_prior": null,
+                    "p_futile_if_null": 0.535,
+                    "prior": null,
+                    "sd": 0.01,
+                    "sims": 400,
+                    "source": "request",
+                    "status": "likely",
+                    "tau": 0.010831150883360358,
+                    "usd_mean": 3.543,
+                    "usd_mean_prior": null,
+                    "usd_p90": 4.2,
+                    "usd_per_seed": 0.6
+                  },
+                  "history": [
+                    {
+                      "action": "new",
+                      "state": "filed",
+                      "ts": 1796955812.6990836
+                    },
+                    {
+                      "action": "quote",
+                      "state": "quoted",
+                      "ts": 1796955812.8887794
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "Your project name (case-insensitive)."
+                  },
+                  "change": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "The arm being tested."
+                  },
+                  "baseline": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "The arm it must beat."
+                  },
+                  "metric": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
+                    "description": "The metric; higher is better unless the plan says otherwise."
+                  },
+                  "max_usd": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "The hard dollar cap; the request never spends more."
+                  },
+                  "hours_per_run": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "Hours one seed of one arm takes."
+                  },
+                  "command": {
+                    "type": "string",
+                    "description": "Hosted: one of your training command names."
+                  },
+                  "worker": {
+                    "type": "boolean",
+                    "description": "True: your machine runs `cmd` (workOnStudy, `runlab worker`); default false."
+                  },
+                  "cmd": {
+                    "type": "string",
+                    "description": "With `worker`: your training command, holding `{arm}` and `{seed}`."
+                  },
+                  "usd_per_hour": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "With `worker`: what an hour of your machine costs, in dollars."
+                  },
+                  "effect": {
+                    "type": "number",
+                    "description": "The smallest gain worth finding, in metric units; without it and `sd`, both come from runs already recorded for the two arms (>= 2 seeds each)."
+                  },
+                  "sd": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "The per-seed spread of the gain, in metric units."
+                  },
+                  "alpha": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 0.5,
+                    "description": "The test's false-win rate (default 0.05)."
+                  },
+                  "hypothesis": {
+                    "type": "string",
+                    "description": "One sentence, written into the plan."
+                  },
+                  "template": {
+                    "type": "string",
+                    "description": "A template name from listRequestTemplates, e.g. `ablation`."
+                  }
+                },
+                "required": [
+                  "project",
+                  "change",
+                  "baseline"
+                ]
+              },
+              "example": {
+                "project": "resnet-aug",
+                "change": "mixup",
+                "baseline": "base",
+                "metric": "acc",
+                "max_usd": 5,
+                "hours_per_run": 0.25,
+                "worker": true,
+                "cmd": "python train.py --arm {arm} --seed {seed}",
+                "usd_per_hour": 1.2,
+                "effect": 0.02,
+                "sd": 0.01
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listRequests",
+        "tags": [
+          "requests"
+        ],
+        "summary": "List requests",
+        "description": "Requests, newest first, one row each.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only this project.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most this many (1-500).",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 500
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "requests"
+                  ],
+                  "properties": {
+                    "requests": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "state",
+                          "project",
+                          "change",
+                          "baseline",
+                          "metric",
+                          "max_usd",
+                          "outcome"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string"
+                          },
+                          "project": {
+                            "type": "string"
+                          },
+                          "change": {
+                            "type": "string"
+                          },
+                          "baseline": {
+                            "type": "string"
+                          },
+                          "metric": {
+                            "type": "string"
+                          },
+                          "max_usd": {
+                            "type": "number"
+                          },
+                          "p_decided": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "spent_usd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "description": "The decision's outcome; empty until decided."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "requests": [
+                    {
+                      "baseline": "base",
+                      "change": "mixup",
+                      "id": "req_af7b8fa4acdd",
+                      "max_usd": 5.0,
+                      "metric": "acc",
+                      "outcome": "win_pending_audit",
+                      "p_decided": 0.83,
+                      "project": "resnet-aug",
+                      "spent_usd": 3.0,
+                      "state": "decided"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/request-templates": {
+      "get": {
+        "operationId": "listRequestTemplates",
+        "tags": [
+          "requests"
+        ],
+        "summary": "Request templates",
+        "description": "The templates a fileRequest body may name: `ablation` (\"does a component earn its\nplace?\", at most $50) and your own, each with the fields it fills and its\n`max_usd_ceiling`.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "templates"
+                  ],
+                  "properties": {
+                    "templates": {
+                      "type": "object",
+                      "description": "Keyed by template name.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "about": {
+                            "type": "string"
+                          },
+                          "max_usd_ceiling": {
+                            "type": "number",
+                            "description": "The most a request filed from it may cap."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "templates": {
+                    "ablation": {
+                      "about": "does a component earn its place? change = with it, baseline = without it; at most $50",
+                      "alpha": 0.05,
+                      "hypothesis": "{change} (with the component) beats {baseline} (without it) on {metric}",
+                      "max_usd": 50.0,
+                      "max_usd_ceiling": 50.0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/requests/{key}/register": {
+      "post": {
+        "operationId": "registerRequest",
+        "tags": [
+          "requests"
+        ],
+        "summary": "Fix a quoted request's plan before any seed runs",
+        "description": "Pre-registers the plan: at most the quote's `n_cap` seed pairs, the always-valid test at\nthe quote's scale. A quote of `unlikely` declines the request (state `declined`, with\nthe cap that would make it likely) unless `anyway` is true. Returns the request.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The request id, `req_...`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRequest"
+                },
+                "example": {
+                  "id": "req_af7b8fa4acdd",
+                  "state": "registered",
+                  "request": {
+                    "alpha": 0.05,
+                    "asker": "api",
+                    "baseline": "base",
+                    "change": "mixup",
+                    "cmd": "python train.py --arm {arm} --seed {seed}",
+                    "effect": 0.02,
+                    "hours_per_run": 0.25,
+                    "hypothesis": "mixup is better than base on acc",
+                    "max_usd": 5.0,
+                    "metric": "acc",
+                    "mode": "worker",
+                    "project": "resnet-aug",
+                    "sd": 0.01,
+                    "source": "api",
+                    "usd_per_hour": 1.2
+                  },
+                  "quote": {
+                    "budget_usd": 4.4,
+                    "effect": 0.02,
+                    "headroom_usd": 0.6,
+                    "n_cap": 7,
+                    "need": null,
+                    "p_decided": 0.83,
+                    "p_decided_prior": null,
+                    "p_futile_if_null": 0.535,
+                    "prior": null,
+                    "sd": 0.01,
+                    "sims": 400,
+                    "source": "request",
+                    "status": "likely",
+                    "tau": 0.010831150883360358,
+                    "usd_mean": 3.543,
+                    "usd_mean_prior": null,
+                    "usd_p90": 4.2,
+                    "usd_per_seed": 0.6
+                  },
+                  "plan": {
+                    "alpha": 0.05,
+                    "anyway": false,
+                    "n_max": 7,
+                    "registered_at": 1796955812.89,
+                    "sha256": "01ecd104979c52f146bad37cde3e9f63cdba5d0062480bd1afc0c73c3e071fe8",
+                    "signed": false,
+                    "tau": 0.010831150883360358
+                  },
+                  "history": [
+                    {
+                      "action": "new",
+                      "state": "filed",
+                      "ts": 1796955812.6990836
+                    },
+                    {
+                      "action": "quote",
+                      "state": "quoted",
+                      "ts": 1796955812.8887794
+                    },
+                    {
+                      "action": "register",
+                      "state": "registered",
+                      "ts": 1796955812.89103
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "anyway": {
+                    "type": "boolean",
+                    "description": "True: register even when the quote is `unlikely`."
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/requests/{key}/start": {
+      "post": {
+        "operationId": "startRequest",
+        "tags": [
+          "requests"
+        ],
+        "summary": "Run a registered request",
+        "description": "Hosted, RunLab runs it as a study under every budget check; with `worker: true`, your\nmachine runs it: pass the returned `study.id` to `runlab worker` or\n`RunLab.run_worker`. Every check runs before anything starts: a refusal is a 400 whose\n`error` says why and nothing is spent. Poll getRequest until `state` is `decided`.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The request id, `req_...`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "request",
+                    "study"
+                  ],
+                  "properties": {
+                    "request": {
+                      "$ref": "#/components/schemas/ResearchRequest"
+                    },
+                    "study": {
+                      "$ref": "#/components/schemas/Study"
+                    }
+                  }
+                },
+                "example": {
+                  "request": {
+                    "id": "req_af7b8fa4acdd",
+                    "state": "running",
+                    "request": {
+                      "alpha": 0.05,
+                      "asker": "api",
+                      "baseline": "base",
+                      "change": "mixup",
+                      "cmd": "python train.py --arm {arm} --seed {seed}",
+                      "effect": 0.02,
+                      "hours_per_run": 0.25,
+                      "hypothesis": "mixup is better than base on acc",
+                      "max_usd": 5.0,
+                      "metric": "acc",
+                      "mode": "worker",
+                      "project": "resnet-aug",
+                      "sd": 0.01,
+                      "source": "api",
+                      "usd_per_hour": 1.2
+                    },
+                    "quote": {
+                      "budget_usd": 4.4,
+                      "effect": 0.02,
+                      "headroom_usd": 0.6,
+                      "n_cap": 7,
+                      "need": null,
+                      "p_decided": 0.83,
+                      "p_decided_prior": null,
+                      "p_futile_if_null": 0.535,
+                      "prior": null,
+                      "sd": 0.01,
+                      "sims": 400,
+                      "source": "request",
+                      "status": "likely",
+                      "tau": 0.010831150883360358,
+                      "usd_mean": 3.543,
+                      "usd_mean_prior": null,
+                      "usd_p90": 4.2,
+                      "usd_per_seed": 0.6
+                    },
+                    "plan": {
+                      "alpha": 0.05,
+                      "anyway": false,
+                      "n_max": 7,
+                      "registered_at": 1796955812.89,
+                      "sha256": "01ecd104979c52f146bad37cde3e9f63cdba5d0062480bd1afc0c73c3e071fe8",
+                      "signed": false,
+                      "tau": 0.010831150883360358
+                    },
+                    "study": {
+                      "id": "st_b8aa179bcd63",
+                      "mode": "worker"
+                    },
+                    "history": [
+                      {
+                        "action": "new",
+                        "state": "filed",
+                        "ts": 1796955812.6990836
+                      },
+                      {
+                        "action": "quote",
+                        "state": "quoted",
+                        "ts": 1796955812.8887794
+                      },
+                      {
+                        "action": "register",
+                        "state": "registered",
+                        "ts": 1796955812.89103
+                      },
+                      {
+                        "action": "start",
+                        "state": "running",
+                        "ts": 1796955812.8927524
+                      }
+                    ]
+                  },
+                  "study": {
+                    "a": "mixup",
+                    "autopilot": null,
+                    "b": "base",
+                    "by": "api",
+                    "cap_hours": 3.666666667,
+                    "command": "",
+                    "deadline_at": null,
+                    "decision": null,
+                    "detail": "",
+                    "ended_at": null,
+                    "id": "st_b8aa179bcd63",
+                    "max_usd": 4.4,
+                    "metric": "acc",
+                    "mode": "worker",
+                    "n_max": 7,
+                    "pairs": null,
+                    "project": "resnet-aug",
+                    "reason": null,
+                    "scale": "raw",
+                    "started_at": 1796955812.892618,
+                    "state": "running",
+                    "test": "msprt",
+                    "usd": null,
+                    "usd_per_hour": 1.2,
+                    "wall_s": null,
+                    "winner": null
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "worker": {
+                    "type": "boolean",
+                    "description": "True: the seeds run on your machine (a worker request)."
+                  },
+                  "params": {
+                    "type": "object",
+                    "description": "Values for the command's placeholders, for both arms."
+                  },
+                  "arm_params": {
+                    "type": "object",
+                    "description": "Per-arm values, keyed by arm name."
+                  }
+                },
+                "required": []
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/requests/{key}": {
+      "get": {
+        "operationId": "getRequest",
+        "tags": [
+          "requests"
+        ],
+        "summary": "One request",
+        "description": "One request by id, with its quote, plan, study and decision. A finished study is folded\nin and decided when read, so poll this until `state` is `decided`.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The request id, `req_...`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResearchRequest"
+                },
+                "example": {
+                  "id": "req_af7b8fa4acdd",
+                  "state": "decided",
+                  "request": {
+                    "alpha": 0.05,
+                    "asker": "api",
+                    "baseline": "base",
+                    "change": "mixup",
+                    "cmd": "python train.py --arm {arm} --seed {seed}",
+                    "effect": 0.02,
+                    "hours_per_run": 0.25,
+                    "hypothesis": "mixup is better than base on acc",
+                    "max_usd": 5.0,
+                    "metric": "acc",
+                    "mode": "worker",
+                    "project": "resnet-aug",
+                    "sd": 0.01,
+                    "source": "api",
+                    "usd_per_hour": 1.2
+                  },
+                  "quote": {
+                    "budget_usd": 4.4,
+                    "effect": 0.02,
+                    "headroom_usd": 0.6,
+                    "n_cap": 7,
+                    "need": null,
+                    "p_decided": 0.83,
+                    "p_decided_prior": null,
+                    "p_futile_if_null": 0.535,
+                    "prior": null,
+                    "sd": 0.01,
+                    "sims": 400,
+                    "source": "request",
+                    "status": "likely",
+                    "tau": 0.010831150883360358,
+                    "usd_mean": 3.543,
+                    "usd_mean_prior": null,
+                    "usd_p90": 4.2,
+                    "usd_per_seed": 0.6
+                  },
+                  "plan": {
+                    "alpha": 0.05,
+                    "anyway": false,
+                    "n_max": 7,
+                    "registered_at": 1796955812.89,
+                    "sha256": "01ecd104979c52f146bad37cde3e9f63cdba5d0062480bd1afc0c73c3e071fe8",
+                    "signed": false,
+                    "tau": 0.010831150883360358
+                  },
+                  "study": {
+                    "id": "st_b8aa179bcd63",
+                    "mode": "worker"
+                  },
+                  "run": {
+                    "ci": [
+                      0.006593639600498306,
+                      0.03860636039950151
+                    ],
+                    "compute_hours": 2.5,
+                    "decision": "A",
+                    "error": "",
+                    "exit": null,
+                    "max_usd": 5.0,
+                    "mean_diff": 0.02259999999999991,
+                    "over": false,
+                    "p_final": 0.0011108194297946932,
+                    "pairs": 5,
+                    "ran": null,
+                    "study": "st_b8aa179bcd63",
+                    "usd": 3.0,
+                    "warnings": []
+                  },
+                  "decision": {
+                    "audit": "unaudited",
+                    "ci": [
+                      0.006593639600498306,
+                      0.03860636039950151
+                    ],
+                    "decided_at": 1796955813.546,
+                    "max_usd": 5.0,
+                    "outcome": "win_pending_audit",
+                    "p_final": 0.0011108194297946932,
+                    "pairs": 5,
+                    "review": {
+                      "category": null,
+                      "decision": "accept"
+                    },
+                    "spent_usd": 3.0,
+                    "unspent_usd": 2.0
+                  },
+                  "history": [
+                    {
+                      "action": "new",
+                      "state": "filed",
+                      "ts": 1796955812.6990836
+                    },
+                    {
+                      "action": "quote",
+                      "state": "quoted",
+                      "ts": 1796955812.8887794
+                    },
+                    {
+                      "action": "register",
+                      "state": "registered",
+                      "ts": 1796955812.89103
+                    },
+                    {
+                      "action": "start",
+                      "state": "running",
+                      "ts": 1796955812.8927524
+                    },
+                    {
+                      "action": "ran",
+                      "state": "running",
+                      "ts": 1796955813.5435245
+                    },
+                    {
+                      "action": "decide",
+                      "state": "decided",
+                      "ts": 1796955813.5462728
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/requests/{key}/deliverable": {
+      "get": {
+        "operationId": "getRequestDeliverable",
+        "tags": [
+          "requests"
+        ],
+        "summary": "A decided request's deliverable",
+        "description": "Everything needed to check the answer without trusting RunLab: the request, quote,\nplan and its text, the decision and the per-seed paired differences, with a sha256 over\n`body`. Sign it with your own key if you pass it on; verifyRequestDeliverable\nrecomputes the test from `body.values`. Returned byte for byte.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "description": "The request id, `req_...`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "format",
+                    "body",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "format": {
+                      "type": "string",
+                      "description": "`runlab-research-request/1`."
+                    },
+                    "body": {
+                      "type": "object"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "description": "sha256 of `body` as canonical JSON (sorted keys, no spaces)."
+                    }
+                  }
+                },
+                "example": {
+                  "body": {
+                    "decision": {
+                      "audit": "unaudited",
+                      "ci": [
+                        0.006593639600498306,
+                        0.03860636039950151
+                      ],
+                      "decided_at": 1796955813.546,
+                      "max_usd": 5.0,
+                      "outcome": "win_pending_audit",
+                      "p_final": 0.0011108194297946932,
+                      "pairs": 5,
+                      "review": {
+                        "category": null,
+                        "decision": "accept"
+                      },
+                      "spent_usd": 3.0,
+                      "unspent_usd": 2.0
+                    },
+                    "history": [
+                      {
+                        "action": "new",
+                        "state": "filed",
+                        "ts": 1796955812.6990836
+                      },
+                      {
+                        "action": "quote",
+                        "state": "quoted",
+                        "ts": 1796955812.8887794
+                      },
+                      {
+                        "action": "register",
+                        "state": "registered",
+                        "ts": 1796955812.89103
+                      },
+                      {
+                        "action": "start",
+                        "state": "running",
+                        "ts": 1796955812.8927524
+                      },
+                      {
+                        "action": "ran",
+                        "state": "running",
+                        "ts": 1796955813.5435245
+                      },
+                      {
+                        "action": "decide",
+                        "state": "decided",
+                        "ts": 1796955813.5462728
+                      }
+                    ],
+                    "id": "req_af7b8fa4acdd",
+                    "plan": {
+                      "alpha": 0.05,
+                      "anyway": false,
+                      "n_max": 7,
+                      "registered_at": 1796955812.89,
+                      "sha256": "01ecd104979c52f146bad37cde3e9f63cdba5d0062480bd1afc0c73c3e071fe8",
+                      "signed": false,
+                      "tau": 0.010831150883360358
+                    },
+                    "plan_text": {
+                      "alpha": 0.05,
+                      "analysis": "sequential",
+                      "baseline": "base",
+                      "direction": "higher",
+                      "hypothesis": 0,
+                      "kind": "plan",
+                      "max_pilot": 3,
+                      "metric": "acc",
+                      "n_max": 7,
+                      "n_min": 2,
+                      "pilot": [],
+                      "project": "resnet-aug",
+                      "registered_at": 1796955812.89,
+                      "rope": 0.0,
+                      "seeds": [],
+                      "statement": "mixup is better than base on acc",
+                      "stopping": {
+                        "alpha": 0.05,
+                        "rule": "msprt",
+                        "tau": 0.010831150883360358
+                      },
+                      "treatment": "mixup"
+                    },
+                    "quote": {
+                      "budget_usd": 4.4,
+                      "effect": 0.02,
+                      "headroom_usd": 0.6,
+                      "n_cap": 7,
+                      "need": null,
+                      "p_decided": 0.83,
+                      "p_decided_prior": null,
+                      "p_futile_if_null": 0.535,
+                      "prior": null,
+                      "sd": 0.01,
+                      "sims": 400,
+                      "source": "request",
+                      "status": "likely",
+                      "tau": 0.010831150883360358,
+                      "usd_mean": 3.543,
+                      "usd_mean_prior": null,
+                      "usd_p90": 4.2,
+                      "usd_per_seed": 0.6
+                    },
+                    "request": {
+                      "alpha": 0.05,
+                      "asker": "api",
+                      "baseline": "base",
+                      "change": "mixup",
+                      "cmd": "python train.py --arm {arm} --seed {seed}",
+                      "effect": 0.02,
+                      "hours_per_run": 0.25,
+                      "hypothesis": "mixup is better than base on acc",
+                      "max_usd": 5.0,
+                      "metric": "acc",
+                      "mode": "worker",
+                      "project": "resnet-aug",
+                      "sd": 0.01,
+                      "source": "api",
+                      "usd_per_hour": 1.2
+                    },
+                    "run": {
+                      "ci": [
+                        0.006593639600498306,
+                        0.03860636039950151
+                      ],
+                      "compute_hours": 2.5,
+                      "decision": "A",
+                      "exit": null,
+                      "max_usd": 5.0,
+                      "mean_diff": 0.02259999999999991,
+                      "over": false,
+                      "p_final": 0.0011108194297946932,
+                      "pairs": 5,
+                      "ran": null,
+                      "study": "st_b8aa179bcd63",
+                      "usd": 3.0,
+                      "warnings": []
+                    },
+                    "values": {
+                      "diffs": [
+                        0.030999999999999917,
+                        0.0119999999999999,
+                        0.026999999999999913,
+                        0.018999999999999906,
+                        0.02399999999999991
+                      ],
+                      "lower_better": false,
+                      "seeds": [
+                        0,
+                        1,
+                        2,
+                        3,
+                        4
+                      ]
+                    }
+                  },
+                  "format": "runlab-research-request/1",
+                  "sha256": "382ae08293e59f055eb4eddd8aa6c731a0946986e9fbc9c53816ab40657bf123"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/requests/verify": {
+      "post": {
+        "operationId": "verifyRequestDeliverable",
+        "tags": [
+          "requests"
+        ],
+        "summary": "Check a deliverable",
+        "description": "Recomputes what the deliverable claims: its sha256, spend within the cap, the\nalways-valid test from its per-seed values agreeing with the outcome and p-value, and\nthe plan text matching the registered hash. `status` is `pass` or `fail`; `failed`\nnames the checks that failed.\n\nRole: agent or above.",
+        "x-runlab-role": "agent",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "failed",
+                    "checks"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pass",
+                        "fail"
+                      ]
+                    },
+                    "failed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "checks": {
+                      "type": "object",
+                      "description": "Each check's name and whether it held."
+                    },
+                    "outcome": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "spent_usd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "max_usd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                },
+                "example": {
+                  "checks": {
+                    "budget": true,
+                    "p": true,
+                    "plan": true,
+                    "sha256": true,
+                    "test": true
+                  },
+                  "failed": [],
+                  "id": "req_af7b8fa4acdd",
+                  "max_usd": 5.0,
+                  "outcome": "win_pending_audit",
+                  "spent_usd": 3.0,
+                  "status": "pass"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The token's role is below agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 64 KiB.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "deliverable": {
+                    "type": "object",
+                    "description": "A deliverable, as getRequestDeliverable returned it."
+                  }
+                },
+                "required": [
+                  "deliverable"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/integrations/github/links": {
       "post": {
         "operationId": "linkRepository",
@@ -3403,6 +4800,253 @@
           "detail": {
             "type": "string",
             "description": "Why it failed or was refused; empty otherwise."
+          }
+        }
+      },
+      "ResearchRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "request",
+          "history"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Request id, `req_...`."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "filed",
+              "quoted",
+              "registered",
+              "running",
+              "decided",
+              "delivered",
+              "declined"
+            ],
+            "description": "`quoted` (filed and priced, see `quote`); `registered` (its plan is fixed before any\nseed runs, see `plan`); `running` (see `study`); `decided` (see `decision`);\n`delivered`; `declined` (a decision within `max_usd` was unlikely, or it was refused).\n"
+          },
+          "request": {
+            "type": "object",
+            "required": [
+              "project",
+              "change",
+              "baseline",
+              "metric",
+              "max_usd",
+              "mode"
+            ],
+            "description": "The question as filed.",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "change": {
+                "type": "string",
+                "description": "The arm being tested."
+              },
+              "baseline": {
+                "type": "string",
+                "description": "The arm it must beat."
+              },
+              "metric": {
+                "type": "string"
+              },
+              "max_usd": {
+                "type": "number",
+                "description": "The hard dollar cap."
+              },
+              "mode": {
+                "type": "string",
+                "description": "`hosted` (RunLab runs your training command `command`) or `worker` (your machine runs `cmd`)."
+              },
+              "hours_per_run": {
+                "type": "number",
+                "description": "Hours one seed of one arm takes."
+              },
+              "usd_per_hour": {
+                "type": "number",
+                "description": "What an hour of the machine costs."
+              },
+              "effect": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The smallest gain worth finding, in metric units."
+              },
+              "sd": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The per-seed spread of the gain, in metric units."
+              },
+              "alpha": {
+                "type": "number"
+              },
+              "hypothesis": {
+                "type": "string"
+              },
+              "template": {
+                "type": "string",
+                "description": "The template it was filed from",
+                "if any.": null
+              }
+            }
+          },
+          "quote": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The price, from simulating the run's own sequential test before anything runs.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "likely",
+                  "coin_flip",
+                  "unlikely"
+                ],
+                "description": "`likely`: P(decide) >= 80 %; `coin_flip`: >= 50 %."
+              },
+              "p_decided": {
+                "type": "number",
+                "description": "P(the test decides within `max_usd`) at `effect` and `sd`."
+              },
+              "p_futile_if_null": {
+                "type": "number",
+                "description": "P(it stops as futile) when the change does nothing."
+              },
+              "n_cap": {
+                "type": "integer",
+                "description": "Most seed pairs the cap buys after one pair of headroom."
+              },
+              "usd_mean": {
+                "type": "number",
+                "description": "Expected spend when the effect is real."
+              },
+              "usd_p90": {
+                "type": "number",
+                "description": "90th percentile of that spend."
+              }
+            }
+          },
+          "plan": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The registered plan.",
+            "properties": {
+              "n_max": {
+                "type": "integer"
+              },
+              "alpha": {
+                "type": "number"
+              },
+              "tau": {
+                "type": "number",
+                "description": "The mixture scale of the always-valid test."
+              },
+              "sha256": {
+                "type": "string",
+                "description": "Hash of the plan text the deliverable carries."
+              }
+            }
+          },
+          "study": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The study that runs it: `id` (`st_...`, see getStudy) and `mode`."
+          },
+          "decision": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "supported",
+                  "win_pending_audit",
+                  "not_replicated",
+                  "refused",
+                  "worse",
+                  "no_effect",
+                  "inconclusive",
+                  "over_budget",
+                  "declined",
+                  "error"
+                ],
+                "description": "`supported`: the change won and a re-run on fresh seeds agreed;\n`win_pending_audit`: it won, the re-run has not finished; `not_replicated`: it won,\nthe re-run did not agree; `refused`: a reviewer found a flaw in the win (named in\nthe deliverable); `worse`: the baseline won; `no_effect`: stopped as futile, or\nequivalent; `inconclusive`: the cap came first (the interval at the stop is\nreported); `over_budget`: spent more than `max_usd`; `declined`: the quote said a\ndecision within the cap was unlikely; `error`: the run ended without a decision.\n"
+              },
+              "spent_usd": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Dollars spent; null when unknown, never 0 by default."
+              },
+              "unspent_usd": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "`max_usd` minus `spent_usd`."
+              },
+              "pairs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Seed pairs run."
+              },
+              "ci": {
+                "$ref": "#/components/schemas/CI"
+              },
+              "p_final": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The always-valid p-value when it stopped."
+              },
+              "reason": {
+                "type": "string",
+                "description": "Why it was declined: the chance of a decision within `max_usd`, and the cap that would make one likely."
+              }
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "action",
+                "state",
+                "ts"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "ts": {
+                  "type": "number",
+                  "description": "Unix seconds."
+                }
+              }
+            }
           }
         }
       }

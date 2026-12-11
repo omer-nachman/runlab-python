@@ -59,16 +59,22 @@ interval, checked against a plan registered before the seeds ran.
 - For item-level eval comparisons (0/1 or continuous per-item scores, or Braintrust / Langfuse /
   LangSmith experiment records), use `compare_evals(project=..., a=..., b=..., source=...)`.
 - On a 400, read the message — it explains what is wrong and suggests the closest match for typos.
+- When the user names a budget rather than a seed count ("is it worth $20 to find out?"), use a
+  research request: `r = ask(project, a, b, metric, max_usd, hours_per_run, cmd="<train
+  command with {arm} {seed}>", usd_per_hour=...)`. Tell the user the quote
+  (`r["quote"]["status"]`, `p_decided`, `usd_mean`) and `r["decision"]["outcome"]`. A
+  `declined` request ran nothing; its `decision["reason"]` names the cap that would decide.
+  Report `win_pending_audit` as a win not yet re-run on fresh seeds, never as `supported`.
 - The client retries reads and idempotent writes (`plan`, `record`/`result`, `import_runs`,
   `compare`, `compare_evals`, `work`, `link`) on connection errors and 429/502/503/504; it never
-  retries starting a study. Re-sending `RESULT:` lines or imported rows is safe (duplicates are
-  skipped).
+  retries starting a study or filing, registering or starting a request. Re-sending `RESULT:`
+  lines or imported rows is safe (duplicates are skipped).
 - For pull-request checks, use `runlab verdict` (README, "Pull-request check") with `{sha7}` in arm
   names so each push is compared once.
 
 ## Reference
 
 - [README.md](https://github.com/omer-nachman/runlab-python/blob/main/README.md): full guide, verdicts, CLI, and Python client reference.
-- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (16 operations under `/api/v1`).
+- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (24 operations under `/api/v1`).
 - [examples/quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): the full loop in Python.
 - [examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the loop over HTTP.
