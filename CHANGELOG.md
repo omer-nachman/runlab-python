@@ -4,6 +4,25 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.12 (2026-12-11)
+
+### Added
+- `runlab format SOURCE --project P --metric M [-o FILE]` (and `openformat.emit`): runs logged
+  in W&B (`wandb://ENTITY/PROJECT`), MLflow (`mlflow://EXPERIMENT`) or a CSV file, or evals
+  scored by lm-evaluation-harness (`lmeval:DIR`) or Inspect AI (`inspect:LOGS`, or a bare
+  `.eval` file), written on your machine as an open-format `runlab.format/v1` file, with no
+  RunLab account or sign-in.
+  One sealed RESULT record per run and metric (SHA-256 over RFC 8785 canonical JSON); NaN or
+  infinite metrics are written as diverged runs; unfinished runs are left out and counted
+  (`--include-unfinished` keeps crashed ones); credential-named params are masked. Eval records
+  carry the items scored (`eval_n`) and a data hash over the task, its version and the items,
+  so arms scored on other settings never compare silently; Inspect logs scored on part of
+  their samples are counted as partial. Compressed `.eval` logs need `zstandard` (installed
+  with inspect-ai). Writing the same runs again gives the same bytes. On a RunLab install,
+  `runlab research format check FILE` validates the file and
+  `runlab research format import FILE` stores the same rows, diverged runs and verdict as
+  `runlab import` from the same runs.
+
 ## 0.4.11 (2026-12-11)
 
 ### Added

@@ -33,6 +33,9 @@ owns the repository, for `runlab verdict`'s calls only.
 
 Runs already in W&B, MLflow or a CSV file: `runlab import wandb://ENTITY/PROJECT --project P
 --metric acc` (trackers.py) reads them here, with your own tracker sign-in, and sends the rows.
+`runlab format` (openformat.py) writes the same runs to a sealed open-format file instead,
+with no RunLab account or sign-in: `runlab format wandb://ENTITY/PROJECT --project P --metric
+acc -o P.jsonl`.
 
 Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab-client mcp` serves these calls
 as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK.
@@ -71,7 +74,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.11"
+__version__ = "0.4.12"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -1099,7 +1102,8 @@ def _cmd_mcp(args: Any) -> int:
 
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
-    """`runlab login | whoami | logout | demo | link | unlink | worker | import | verdict | mcp`
+    """`runlab login | whoami | logout | demo | link | unlink | worker | import | format | verdict |
+    mcp`
     (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
@@ -1190,15 +1194,18 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                     "logged in to)")
     mc.add_argument("--read-only", action="store_true", help="serve only the tools that read: "
                     "no plans, results, verdicts or studies are added")
-    from . import trackers, verdict
+    from . import openformat, trackers, verdict
 
     verdict.add_parser(sub)
     trackers.add_parser(sub)
+    openformat.add_parser(sub)
     args = ap.parse_args(argv)
     if args.command == "verdict":
         return verdict.run(args)
     if args.command == "import":
         return trackers.run(args)
+    if args.command == "format":
+        return openformat.run(args)
     if args.command == "mcp":
         return _cmd_mcp(args)
     if args.command != "worker":
