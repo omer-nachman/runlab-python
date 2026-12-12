@@ -4,6 +4,14 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.13 (2026-12-11)
+
+### Fixed
+- `runlab format runs.csv` (and `openformat.emit` on a CSV file): a `state` column is the
+  run's state, as `runlab import` reads it, never a param. A crashed or running row is left out
+  and counted (`--include-unfinished` keeps a crashed one, with its `env.state`); before, it was
+  written as a finished seed with a `state` param.
+
 ## 0.4.12 (2026-12-11)
 
 ### Added

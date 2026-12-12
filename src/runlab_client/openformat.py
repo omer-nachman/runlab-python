@@ -345,7 +345,8 @@ def _mlflow(where: str, uri: str, client: Any) -> list[dict[str, Any]]:
 
 def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
     """One run per row: `experiment` names the arm, `seed` the seed, `run_id` the run (else
-    `csv:FILE:ROW`), the metric columns the metrics; every other column is a param."""
+    `csv:FILE:ROW`), `state` the run's state, the metric columns the metrics; every other
+    column is a param."""
     name = Path(path).name
     with open(path, newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
@@ -366,13 +367,14 @@ def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
                          + (f"; closest: {', '.join(near)}" if near else "")
                          + f" (columns: {', '.join(columns)}; --arm KEY names another "
                          "arm column)")
-    skip = set(wanted) | {"experiment", "seed", "run_id"}
+    skip = set(wanted) | {"experiment", "seed", "run_id", "state"}
     out = []
     for i, row in enumerate(rows, 1):
         out.append({
             "run_id": row.get("run_id") or f"csv:{name}:{i}", "arm": row.get("experiment"),
             "params": {k: v for k, v in row.items() if k is not None and k not in skip},
-            "seed": _whole(row.get("seed")), "env": {}, "state": None, "at": at,
+            "seed": _whole(row.get("seed")), "env": {}, "state": row.get("state") or None,
+            "at": at,
             "commit": "", "metrics": {k: row[k] for k in wanted if k in row},
             "row": row})
     return out
