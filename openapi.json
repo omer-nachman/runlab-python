@@ -336,6 +336,8 @@
                 "properties": {
                   "project": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "description": "Your project name (case-insensitive), e.g. `resnet-aug`."
                   },
                   "a": {
@@ -397,10 +399,12 @@
                   },
                   "rope": {
                     "type": "number",
+                    "minimum": 0,
                     "description": "Smallest difference that matters, in the metric's units (default 0: none). `compareArms` uses it as the equivalence margin when it gets none."
                   },
                   "margin_pct": {
                     "type": "number",
+                    "minimum": 0,
                     "description": "Smallest difference that matters as a percentage of the baseline, e.g. `5`: arms are equivalent when the ratio a/b (geometric mean over seeds) lies within ±5 %. Use it for skewed metrics (latency, cost, loss): the test runs on per-seed log ratios. Implies `scale: log`; give either `rope` or `margin_pct`."
                   },
                   "scale": {
@@ -536,6 +540,8 @@
                 "properties": {
                   "project": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "description": "Your project name (case-insensitive)."
                   },
                   "results": {
@@ -688,6 +694,8 @@
                 "properties": {
                   "project": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "description": "Your project name (case-insensitive)."
                   },
                   "rows": {
@@ -1080,6 +1088,8 @@
                 "properties": {
                   "project": {
                     "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S",
                     "description": "Your project name (case-insensitive)."
                   },
                   "a": {
@@ -1111,14 +1121,18 @@
                   },
                   "alpha": {
                     "type": "number",
+                    "exclusiveMinimum": 0,
+                    "exclusiveMaximum": 1,
                     "description": "Significance level (default 0.05)."
                   },
                   "margin": {
                     "type": "number",
+                    "minimum": 0,
                     "description": "Smallest difference that matters, in the metric's units. With it, a non-significant result can be `equivalent` or `non_inferior`. Without it, the plan's `rope` or `margin_pct` is used."
                   },
                   "margin_pct": {
                     "type": "number",
+                    "minimum": 0,
                     "description": "The margin as a percentage of `b`, instead of `margin`: equivalence of the ratio a/b within ±P %, tested on per-seed log ratios (for skewed metrics)."
                   }
                 },
