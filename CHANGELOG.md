@@ -4,6 +4,53 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.14 (2026-12-17)
+
+### Fixed
+- `runlab worker` (and `RunLab.run_worker`) reads the metric under its own name only: with
+  `--metric acc`, a later `train/acc=0.99`, `val.acc=`, `val-acc=`, `--acc=` or `best_acc=`
+  line is no longer read as `acc`. It also reads the forms training scripts print: a dict's
+  `'acc': 0.8`, JSON's `"acc": 0.8`, `acc=tensor(0.8125)` and `acc: np.float64(0.5)`; before,
+  these gave no value and the seed pair was posted as failed.
+- `runlab logout` with a saved user token (`lr_...`), which logging out does not revoke: the
+  token is forgotten on this machine, the command exits 0 and says that
+  `runlab login --rotate` replaces it; before, it exited 1 and kept the token.
+- `runlab import FILE.csv` and `runlab format FILE.csv` read a CSV as Excel saves it, as
+  RunLab's own CSV import reads it: a UTF-8 BOM, `;` or a tab between cells, decimal commas
+  (`0,85`) in a `;` file, UTF-16 ("Unicode Text") and cp1252 (ANSI) files, and header names in
+  any case (`Experiment`, `Seed`). Before, a BOM or a `;` file sent no run ("6 runs with no
+  arm").
+- Seeds above 2**53 stay exact in `runlab import` and `runlab format`; read through a float,
+  seeds 2**53 and 2**53 + 1 were one seed, so their runs were paired as one. A `True` value is
+  no seed.
+- `runlab format FILE.csv`: a `random_seed` or `seed_everything` column is the seed when there
+  is no `seed` column, as in a W&B or MLflow config and `runlab import`; before, it was a
+  setting and the runs had no seed, so a compare paired nothing and ran an unpaired test.
+- `runlab format`: a metric value `81.5%` is 81.5 and a named metric holding `True` / `False`
+  is 1 / 0, as RunLab's own CSV import stores them; before, both were counted unreadable.
+- `runlab import --arm COLUMN` counts the unfinished runs it leaves out under that column's
+  arms (`adam 2 crashed`), as `runlab format --arm` does; before, all of them were counted
+  under `?`. An `--arm` column no run has is an error naming the closest columns
+  (`no setting 'optimiser' in the 18 runs; closest: optimizer`); before, it said "no run to
+  send".
+- `runlab worker` checks its command before it starts a study: a `{placeholder}` that no
+  `--param` or `--arm-param` fills, or an `--arm-param` for an arm that is neither `--a` nor
+  `--b`, exits 2 naming what to give; before, the study started and was left running, or the
+  error named neither arm.
+- `runlab import FILE.csv` sends each run's training history (rows by `epoch`, `step`, `_step`,
+  `global_step`, ...) in one call. Before, a history longer than one call (10,000 rows) was
+  split between calls and each part was stored as a run of its own, so a compare counted extra
+  seeds holding early-epoch values (6 runs stored as 9); two metrics logged on separate rows
+  (`train_loss` on train steps, `val_acc` on validation steps) were stored as 12 runs of one
+  metric each, not 6. A run larger than one call is refused, naming it, before anything is sent.
+- `runlab import` of a training history says how many rows it folded into each run's last
+  logged value (`--json`: `history_rows`); a run's steps that hold no metric (the train rows of
+  Lightning's `metrics.csv`) are no longer counted as runs left out ("60 runs with no val_acc").
+- `runlab import` reads a long table, one value a row (`tag` / `value` as TensorBoard exports
+  scalars, a tidy `metric` / `value`), one column per name; before, it sent no run. A mistyped
+  `--metric` on any CSV names the closest metric (`closest: val/acc`) instead of "no run to
+  send".
+
 ## 0.4.13 (2026-12-11)
 
 ### Fixed

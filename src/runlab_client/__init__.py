@@ -74,7 +74,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.13"
+__version__ = "0.4.14"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -659,8 +659,11 @@ def fill(template: list[str], arm: str, seed: int, params: dict[str, Any]) -> li
 
 
 def last_value(text: str, metric: str) -> float | None:
-    """The last `<metric>=<value>` (or `<metric>: <value>`) in `text`; None if none."""
-    hits = re.findall(rf"\b{re.escape(metric)}\s*[=:]\s*({_NUM})", text)
+    """The last `<metric>=<value>` (or `<metric>: <value>`, a dict's `'<metric>': <value>`,
+    a `tensor(<value>)`) in `text`; None if none. Another metric whose name ends in it is not
+    it: `train/acc=`, `val.acc=`, `val-acc=` and `--acc=` are never read as `acc`."""
+    hits = re.findall(rf"(?<![\w./-]){re.escape(metric)}['\"]?\s*[=:]\s*"
+                      rf"(?:np\.float\d*\(|tensor\()?({_NUM})", text)
     return float(hits[-1]) if hits else None
 
 
@@ -987,6 +990,12 @@ def _cmd_logout(args: Any) -> int:
         RunLab(url, token, retries=0).request("DELETE", "/me/token")
         how = "key revoked"
     except RunLabError as exc:
+        if exc.status == 400 and token.startswith("lr_"):     # a user token: rotate, not revoke
+            forget_login()
+            print(f"Logged out of {url} (forgotten here only)")
+            print(f"note: your own token (lr_) still works: `{args.prog} login --rotate` "
+                  "replaces it", file=sys.stderr)
+            return 0
         if exc.status != 401:
             print(f"error: cannot revoke the key at {url}: {exc.message}. It stays saved: run "
                   f"`{args.prog} logout` again, or delete {config_dir() / 'token'} to forget it "
@@ -1230,6 +1239,19 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                 arm, _, kv = x.partition(":")
                 k, _, v = kv.partition("=")
                 per.setdefault(arm, {})[k] = v
+            other = sorted(set(per) - {args.a, args.b})
+            if other:
+                raise ValueError(f"--arm-param names {', '.join(other)}: give settings for "
+                                 f"{args.a} or {args.b} (--a / --b)")
+            template = shlex.split(args.cmd)
+            for arm in (args.a, args.b):     # every placeholder filled before a study starts
+                given = {**params, **per.get(arm, {})}
+                if miss := sorted({m for w in template for m in _HOLE.findall(w)}
+                                  - {"arm", "seed"} - set(given)):
+                    raise ValueError(f"cmd needs {', '.join(miss)} for {arm}: give --param "
+                                     f"{miss[0]}=VALUE (both arms) or --arm-param "
+                                     f"{arm}:{miss[0]}=VALUE")
+                fill(template, arm, 0, given)                   # names and values checked
             st = rl.start_worker_study(args.project, args.a, args.b, args.metric,
                                        args.max_usd, args.usd_per_hour, params=params,
                                        arm_params=per)

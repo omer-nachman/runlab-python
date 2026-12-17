@@ -2767,6 +2767,7 @@
                   },
                   "seed": {
                     "type": "integer",
+                    "minimum": 0,
                     "description": "The finished pair's seed; omit to only ask for a pair."
                   },
                   "results": {

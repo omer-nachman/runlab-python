@@ -145,8 +145,32 @@ def _diverged(v: Any) -> bool:
         return False
 
 
+def _score(v: Any, named: bool) -> float | None:
+    """A metric value as RunLab's import reads it: a finite number, `81.5%` as 81.5, and for a
+    metric the caller named a flag (`True` in a CSV, JSON true) as 1 / 0; else None."""
+    if isinstance(v, bool):
+        return float(v) if named else None
+    if isinstance(v, str):
+        text = v.strip()
+        if named and text.lower() in ("true", "false"):
+            return 1.0 if text.lower() == "true" else 0.0
+        if text.endswith("%"):
+            return _finite(text[:-1])
+    return _finite(v)
+
+
+_DIGITS = re.compile(r"\s*[+-]?\d+\s*")
+
+
 def _whole(v: Any) -> int | None:
-    """A seed: an integral number, or text holding one."""
+    """A seed: an integer, or text holding one, kept exact (through a float the seeds 2**53
+    and 2**53 + 1 were one, and their runs paired as one seed); else an integral number."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str) and _DIGITS.fullmatch(v):
+        return int(v)
+    if isinstance(v, int) or hasattr(v, "__index__"):      # NumPy integers too
+        return int(v)
     got = _finite(v)
     if got is None or not got.is_integer():
         return None
@@ -343,13 +367,64 @@ def _mlflow(where: str, uri: str, client: Any) -> list[dict[str, Any]]:
     return out
 
 
+DELIMITERS = (",", ";", "\t")
+DECIMAL_COMMA = re.compile(r"\s*[+-]?\d+,\d+(?:[eE][+-]?\d+)?\s*")
+CSV_NAMES = ("experiment", "seed", "run_id", "state")
+
+
+def _spreadsheet_text(path: str) -> str:
+    """A CSV file's text in the encodings Excel saves: "Unicode Text" (UTF-16, with its BOM),
+    "CSV UTF-8" and, on Windows, "CSV (Comma delimited)" in the ANSI code page (cp1252)."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    tried = []
+    for enc in ("utf-16", "utf-8-sig", "cp1252") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
+            else ("utf-8-sig", "cp1252"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError as exc:
+            tried.append(exc)
+    first = tried[0]
+    raise ValueError(f"{path}: not UTF-8 or cp1252 text (byte {data[first.start]:#04x} at "
+                     f"{first.start}); save it as CSV UTF-8 and run the import again")
+
+
+def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, Any]]:
+    """The rows of a CSV file, also as a spreadsheet saves it: a UTF-8 BOM, `;` or a tab
+    between cells (the separator that splits the header into the most cells, the same number
+    on each line), decimal commas (`0,85` as `0.85`) in a `;` file, where a locale with
+    decimal commas puts them, and a header `Experiment` for `experiment`: each of `names`
+    absent as written is matched once, ignoring case and spaces."""
+    text = _spreadsheet_text(path)
+    head = text.splitlines()[:20]
+
+    def fit(sep: str) -> tuple[bool, bool, int]:
+        rows = [r for r in csv.reader(head, delimiter=sep) if r]
+        n = len(rows[0]) if rows else 0
+        return n > 1, all(len(r) == n for r in rows), n
+
+    sep = max(DELIMITERS, key=fit)              # a tie keeps ","
+    rows = list(csv.DictReader(io.StringIO(text, newline=""), delimiter=sep))
+    if not rows:
+        return []
+    cols = {c: c.strip() for c in rows[0] if c is not None}
+    for name in names:
+        if name not in cols.values():
+            alike = [c for c, s in cols.items() if s.lower() == name.lower()]
+            if len(alike) == 1:
+                cols[alike[0]] = name
+    return [{cols.get(k, k) if k is not None else None:
+             v.strip().replace(",", ".") if sep == ";" and isinstance(v, str)
+             and DECIMAL_COMMA.fullmatch(v) else v
+             for k, v in r.items()} for r in rows]
+
+
 def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
-    """One run per row: `experiment` names the arm, `seed` the seed, `run_id` the run (else
-    `csv:FILE:ROW`), `state` the run's state, the metric columns the metrics; every other
-    column is a param."""
+    """One run per row: `experiment` names the arm, `seed` the seed (else `seed_everything`
+    or `random_seed`, as in a config), `run_id` the run (else `csv:FILE:ROW`), `state` the
+    run's state, the metric columns the metrics; every other column is a param."""
     name = Path(path).name
-    with open(path, newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
+    rows = read_rows(path, (*CSV_NAMES, arm) if arm else CSV_NAMES)
     at = os.stat(path).st_mtime
     if not rows:
         return []
@@ -368,12 +443,17 @@ def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
                          + f" (columns: {', '.join(columns)}; --arm KEY names another "
                          "arm column)")
     skip = set(wanted) | {"experiment", "seed", "run_id", "state"}
+    seed_cols = [c for c in SEED_KEYS if c in columns] or ["seed"]
     out = []
     for i, row in enumerate(rows, 1):
+        # the first seed column holding a whole number; then no seed column is a setting
+        seed = next((s for s in map(_whole, (row.get(c) for c in seed_cols)) if s is not None),
+                    None)
+        skip_row = skip.union(seed_cols) if seed is not None else skip
         out.append({
             "run_id": row.get("run_id") or f"csv:{name}:{i}", "arm": row.get("experiment"),
-            "params": {k: v for k, v in row.items() if k is not None and k not in skip},
-            "seed": _whole(row.get("seed")), "env": {}, "state": row.get("state") or None,
+            "params": {k: v for k, v in row.items() if k is not None and k not in skip_row},
+            "seed": seed, "env": {}, "state": row.get("state") or None,
             "at": at,
             "commit": "", "metrics": {k: row[k] for k in wanted if k in row},
             "row": row})
@@ -800,7 +880,7 @@ def emit(source: str, project: str, metrics: str | list[str] | None = None, *,
             if wanted and raw not in wanted and metric not in wanted:
                 continue
             matched.update((str(raw), metric))
-            number = _finite(value)
+            number = _score(value, bool(wanted))
             if number is None and not _diverged(value):
                 if str("" if value is None else value).strip():
                     tally["unreadable"] += 1

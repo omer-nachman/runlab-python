@@ -15,6 +15,11 @@ Arms: a W&B run's group (else its sweep, else its name), an MLflow run's `runlab
 tag (else its run name), a CSV file's `experiment` column; `--arm KEY` names a config key (or
 column) instead. Seeds: `seed`, `seed_everything` or `random_seed` in the config.
 
+A CSV file may hold each run's training history (a step column: `epoch`, `step`, `_step`,
+`global_step`, ...): RunLab keeps each run's last logged values, and a run's rows go in one
+call. A long table, one value a row (TensorBoard scalars' `tag` / `value`, a tidy `metric` /
+`value`), is read one column per name.
+
 Unfinished runs (crashed, killed, failed) are skipped and counted per arm: their last value is
 not a finished seed, and comparing the survivors alone flatters the arm that crashed more.
 `--include-unfinished` sends them with a `state` param; running runs are never sent. A NaN or
@@ -24,7 +29,6 @@ runs again stores nothing twice.
 
 from __future__ import annotations
 
-import csv
 import difflib
 import json
 import math
@@ -32,6 +36,8 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from .openformat import _whole  # a seed kept exact: 2**53 + 1 is not 2**53
 
 if TYPE_CHECKING:
     from . import RunLab
@@ -44,6 +50,14 @@ LABEL = {"wandb": "W&B", "mlflow": "MLflow", "csv": "a CSV file"}
 RESERVED = ("run_id", "experiment", "seed", "state")    # row keys that are not params
 MAX_ROWS = 10_000        # rows in one call
 MAX_BYTES = 1_900_000    # one call's rows as JSON, under the 2 MiB body limit
+# the step column of a per-step training history (as RunLab reads it): Lightning's CSVLogger
+# (`epoch`, `step`), a W&B history (`_step`), HF / Lightning's `global_step`, a loop's `iter`
+HISTORY = ("step", "_step", "global_step", "trainer/global_step", "iteration", "iter", "epoch")
+# a long table, one value a row: the column naming it (TensorBoard scalars `tag`, MLflow's
+# metric history `key`, a tidy `metric`, pandas `melt`'s `variable`, R `pivot_longer`'s `name`)
+LONG_NAMES = ("tag", "metric", "key", "variable", "name", "metric_name")
+LONG_VALUES = ("value", "metric_value")
+CLOCK = ("_runtime", "_timestamp", "wall_time", "timestamp")   # a row's time, not its run's
 
 
 def parse(source: str) -> tuple[str, str]:
@@ -74,22 +88,12 @@ def flatten(config: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     return out
 
 
-def _int(v: Any) -> int | None:
-    if isinstance(v, bool):
-        return None
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return int(x) if math.isfinite(x) and x.is_integer() else None
-
-
 def seed_of(params: dict[str, Any]) -> int | None:
     """The run's seed: a SEED_KEYS key, at the top of the config first, then nested."""
     for name in SEED_KEYS:
         for k in sorted(params, key=lambda k: (k != name, k)):
-            if (k == name or k.endswith("." + name)) and _int(params[k]) is not None:
-                return _int(params[k])
+            if (k == name or k.endswith("." + name)) and _whole(params[k]) is not None:
+                return _whole(params[k])
     return None
 
 
@@ -145,40 +149,91 @@ def read_mlflow(experiment: str, uri: str = "", client: Any = None) -> list[dict
     return runs
 
 
-def read_csv(path: str) -> list[dict[str, Any]]:
-    """One run per row of a CSV file: its `experiment` column is the arm, every column a
-    param or (when named) a metric."""
-    with open(path, newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+def wide(rows: list[dict[str, Any]], metrics: list[str] | None = None,
+         long: dict[str, Any] | None = None) -> list[tuple[int, dict[str, Any]]]:
+    """A table's rows as (first row's index, row). A long table (a `LONG_NAMES` column naming
+    each row's value, a `LONG_VALUES` column holding it) that has no column of `metrics` is
+    read one column per name: rows that share every other column (their clock aside) are one
+    row. `long` gets what was read so."""
+    plain = list(enumerate(rows))
+    cols = list(dict.fromkeys(k for r in rows for k in r if k))
+    low = {c.strip().lower(): c for c in reversed(cols)}
+    name = next((low[n] for n in LONG_NAMES if n in low), None)
+    value = next((low[v] for v in LONG_VALUES if v in low), None)
+    if not metrics or not name or not value or any(m in cols for m in metrics):
+        return plain
+    clock = [c for c in cols if c.strip().lower() in CLOCK]
+    keys = [c for c in cols if c not in (name, value, *clock)]
+    out: dict[tuple[str, ...], tuple[int, dict[str, Any]]] = {}
+    for i, r in enumerate(rows):
+        at = out.setdefault(tuple("" if r.get(c) is None else str(r[c]) for c in keys),
+                            (i, {c: r.get(c) for c in keys}))[1]
+        n, v = str(r.get(name) or "").strip(), r.get(value)
+        if n and n not in keys and v not in (None, ""):
+            at[n] = v
+        at.update({c: r[c] for c in clock if r.get(c) not in (None, "")})   # its last time
+    if long is not None:
+        long.update(rows=len(rows), read_as=len(out), names=name, values=value)
+    return list(out.values())
+
+
+def read_csv(path: str, metrics: list[str] | None = None,
+             long: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """One run per row of a CSV file (`read_rows`: also as Excel saves it; a long table read
+    `wide`): its `experiment` column is the arm, every column a param or (when named) a
+    metric."""
+    from .openformat import read_rows
+
     name = Path(path).name
     return [_run(f"csv:{name}:{i + 1}", r.get("experiment"),
                  {k: v for k, v in r.items() if k and k != "state" and v not in (None, "")},
                  {k: v for k, v in r.items() if k}, r.get("state"))
-            for i, r in enumerate(rows)]
+            for i, r in wide(read_rows(path), metrics, long)]
 
 
-def read(kind: str, where: str, *, uri: str = "", client: Any = None
+def read(kind: str, where: str, *, uri: str = "", client: Any = None,
+         metrics: list[str] | None = None, long: dict[str, Any] | None = None
          ) -> list[dict[str, Any]]:
-    """The runs `parse` named, read on this machine."""
+    """The runs `parse` named, read on this machine (`read_csv`'s `metrics` and `long`)."""
     if kind == "wandb":
         return read_wandb(where, client)
     if kind == "mlflow":
         return read_mlflow(where, uri, client)
-    return read_csv(where)
+    return read_csv(where, metrics, long)
 
 
-def select(runs: list[dict[str, Any]], include_unfinished: bool = False
-           ) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
-    """The runs to send, and the unfinished ones left out, per arm and state."""
+def steps(runs: list[dict[str, Any]]) -> bool:
+    """Whether a CSV file's rows are a training history: a `HISTORY` (step) column."""
+    return any(r["run_id"].startswith("csv:") and any(
+        str(k).strip().lower() in HISTORY for k in r["params"]) for r in runs)
+
+
+def select(runs: list[dict[str, Any]], include_unfinished: bool = False,
+           arm: str | None = None) -> tuple[list[dict[str, Any]], dict[str, dict[str, int]]]:
+    """The runs to send, and the unfinished ones left out, per arm and state. `arm`: the param
+    naming each run's arm (`table`'s), so the counts name the arms the import sends."""
     keep: list[dict[str, Any]] = []
     skipped: dict[str, dict[str, int]] = {}
     for r in runs:
         if r["state"] in FINISHED or (include_unfinished and r["state"] not in RUNNING):
             keep.append(r)
         else:
-            per = skipped.setdefault(r["arm"] or "?", {})
+            name = r["arm"] if arm is None else r["params"].get(arm)
+            per = skipped.setdefault(str(name) if name not in (None, "") else "?", {})
             per[r["state"]] = per.get(r["state"], 0) + 1
     return keep, skipped
+
+
+def has_arm(runs: list[dict[str, Any]], arm: str, metrics: list[str]) -> None:
+    """Refuse an `arm` setting no run has, naming the closest ones (a typo must not read as
+    "no run to send")."""
+    if not runs or any(r["params"].get(arm) not in (None, "") for r in runs):
+        return
+    have = sorted({str(k) for r in runs for k in r["params"]} - set(RESERVED) - set(metrics))
+    close = difflib.get_close_matches(arm, have, n=3)
+    raise ValueError(f"no setting {arm!r} in the {len(runs)} runs"
+                     + (f"; closest: {', '.join(close)}" if close else
+                        f"; have: {', '.join(have[:12]) or 'none'}"))
 
 
 def _metric(v: Any) -> Any:
@@ -194,12 +249,17 @@ def _metric(v: Any) -> Any:
 
 
 def table(runs: list[dict[str, Any]], metrics: list[str], arm: str | None = None
-          ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """The rows to send, one per run that has at least one of `metrics`, and the runs left
-    out, by why. `arm`: the param naming each run's arm instead of the tracker's default. A
-    metric no run has is an error naming the closest ones (a typo must not import nothing)."""
+          ) -> tuple[list[dict[str, Any]], dict[str, int], int]:
+    """The rows to send, one per run that has at least one of `metrics`, the runs left out,
+    by why, and the rows of a training history (`steps`) that hold none of `metrics` in runs
+    whose other rows do (a train step beside its validation: not sent, no run left out).
+    `arm`: the param naming each run's arm instead of the tracker's default. A metric no run
+    has is an error naming the closest ones (a typo must not import nothing)."""
     rows: list[dict[str, Any]] = []
     left: dict[str, int] = {}
+    history = steps(runs)
+    blank: dict[tuple[str, Any], int] = {}       # a history's rows without a metric, per run
+    held: set[tuple[str, Any]] = set()
     for r in runs:
         name = r["arm"] if arm is None else r["params"].get(arm)
         if name in (None, ""):
@@ -207,6 +267,12 @@ def table(runs: list[dict[str, Any]], metrics: list[str], arm: str | None = None
             left[why] = left.get(why, 0) + 1
             continue
         values = {m: x for m in metrics if (x := _metric(r["metrics"].get(m))) is not None}
+        if history:
+            run = (str(name), r["seed"])
+            if not values:
+                blank[run] = blank.get(run, 0) + 1
+                continue
+            held.add(run)
         if not values:
             why = f"no {' / '.join(metrics)}"
             left[why] = left.get(why, 0) + 1
@@ -218,38 +284,69 @@ def table(runs: list[dict[str, Any]], metrics: list[str], arm: str | None = None
         if r["seed"] is not None:
             row["seed"] = r["seed"]
         rows.append(row)
-    if not rows and left:
+    unsent = sum(n for run, n in blank.items() if run in held)
+    for run in blank:
+        if run not in held:                     # a run that never logged a metric: one run
+            why = f"no {' / '.join(metrics)}"
+            left[why] = left.get(why, 0) + 1
+    # a metric no run holds first: a typo read "no run to send: 6 runs with no acc"
+    missing = [m for m in metrics
+               if not any(_metric(r["metrics"].get(m)) is not None for r in runs)]
+    if not missing and not rows and left:
         raise ValueError("no run to send: " + ", ".join(f"{n} runs with {why}"
                                                         for why, n in sorted(left.items())))
-    missing = [m for m in metrics if not any(m in row for row in rows)]
+    missing = missing or [m for m in metrics if not any(m in row for row in rows)]
     if missing:
         have = sorted({str(k) for r in runs for k in r["metrics"]} - set(RESERVED))
         close = difflib.get_close_matches(missing[0], have, n=3)
         raise ValueError(f"no metric {', '.join(map(repr, missing))} in the {len(runs)} runs"
                          + (f"; closest: {', '.join(close)}" if close else
                             f"; have: {', '.join(have[:12]) or 'none'}"))
-    return rows, left
+    return rows, left, unsent
 
 
-def batches(rows: list[dict[str, Any]], metrics: list[str]
+def batches(rows: list[dict[str, Any]], metrics: list[str], history: bool = False
             ) -> Iterator[tuple[list[str], list[dict[str, Any]]]]:
-    """The calls that send `rows`: grouped by which of `metrics` a row holds (every row of a
-    call holds each metric it names), each call at most MAX_ROWS rows and MAX_BYTES."""
-    groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    """The calls that send `rows`, each at most MAX_ROWS rows and MAX_BYTES: grouped by which
+    of `metrics` a row holds (every row of a call holds each metric it names); a training
+    `history`'s by run instead, each run's rows in one call (RunLab folds them there: split,
+    a run's first steps were stored as one more seed), a run more than a call takes refused."""
+    if not history:
+        groups: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+        for row in rows:
+            groups.setdefault(tuple(m for m in metrics if m in row), []).append(row)
+        for names, group in groups.items():
+            yield from _calls(list(names), [[row] for row in group])
+        return
+    runs: dict[tuple[str, Any], list[dict[str, Any]]] = {}
     for row in rows:
-        groups.setdefault(tuple(m for m in metrics if m in row), []).append(row)
-    for names, group in groups.items():
-        part: list[dict[str, Any]] = []
-        size = 0
-        for row in group:
-            n = len(json.dumps(row)) + 2
-            if part and (len(part) >= MAX_ROWS or size + n > MAX_BYTES):
-                yield list(names), part
-                part, size = [], 0
-            part.append(row)
-            size += n
-        if part:
-            yield list(names), part
+        runs.setdefault((row["experiment"], row.get("seed")), []).append(row)
+    for (name, seed), run in runs.items():
+        if len(run) > MAX_ROWS or sum(len(json.dumps(r)) + 2 for r in run) > MAX_BYTES:
+            what = (f"{name} seed {seed}: {len(run)} rows of one training history"
+                    if seed is not None else f"{name}: {len(run)} rows of training history "
+                    "with no seed to tell its runs apart (add a seed column)")
+            raise ValueError(f"{what}, more than one call takes ({MAX_ROWS} rows, "
+                             f"{MAX_BYTES // 1000} kB): keep fewer steps (each run's last row "
+                             "is what RunLab stores)")
+    yield from _calls(metrics, list(runs.values()))
+
+
+def _calls(metrics: list[str], units: list[list[dict[str, Any]]]
+           ) -> Iterator[tuple[list[str], list[dict[str, Any]]]]:
+    """`units` (rows sent together) packed into calls of at most MAX_ROWS rows and MAX_BYTES,
+    each naming the `metrics` its rows hold."""
+    part: list[dict[str, Any]] = []
+    size = 0
+    for unit in units:
+        n = sum(len(json.dumps(row)) + 2 for row in unit)
+        if part and (len(part) + len(unit) > MAX_ROWS or size + n > MAX_BYTES):
+            yield [m for m in metrics if any(m in row for row in part)], part
+            part, size = [], 0
+        part += unit
+        size += n
+    if part:
+        yield [m for m in metrics if any(m in row for row in part)], part
 
 
 def nudge(kind: str, project: str, metric: str) -> str:
@@ -268,19 +365,30 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
     if not names:
         raise ValueError("name the metric(s) to import, e.g. acc")
     kind, where = parse(source)
-    runs, unfinished = select(read(kind, where, uri=uri, client=client), include_unfinished)
-    rows, left = table(runs, names, arm)
-    total: dict[str, Any] = {"project": project, "source": kind, "runs": 0, "added": 0,
-                             "skipped": 0, "diverged": 0, "unreadable": 0, "calls": 0}
+    long: dict[str, Any] = {}
+    runs = read(kind, where, uri=uri, client=client, metrics=names, long=long)
+    if arm is not None:
+        has_arm(runs, arm, names)
+    runs, unfinished = select(runs, include_unfinished, arm)
+    rows, left, unsent = table(runs, names, arm)
+    calls = list(batches(rows, names, steps(runs)))    # a refused one before any is sent
+    total: dict[str, Any] = {"project": project, "source": kind, "metrics": names, "runs": 0,
+                             "added": 0, "skipped": 0, "diverged": 0, "unreadable": 0,
+                             "calls": 0}
     arms: set[str] = set()
-    for group, part in batches(rows, names):
+    folded = 0
+    for group, part in calls:
         out = rl.import_runs(project, part, group, source=kind)
         for k in ("runs", "added", "skipped", "diverged", "unreadable"):
             total[k] += int(out.get(k) or 0)
+        folded += int(out.get("history_rows") or 0)
         arms.update(out.get("experiments") or [])
         total["calls"] += 1
-    return {**total, "experiments": sorted(arms), "unfinished": unfinished, "left_out": left,
-            "next": nudge(kind, project, names[0])}
+    extra: dict[str, Any] = {"long_table": long} if long else {}
+    if folded:
+        extra.update(history_rows=folded, history_rows_without_metric=unsent)
+    return {**total, **extra, "experiments": sorted(arms), "unfinished": unfinished,
+            "left_out": left, "next": nudge(kind, project, names[0])}
 
 
 def summary(out: dict[str, Any], source: str) -> list[str]:
@@ -289,6 +397,16 @@ def summary(out: dict[str, Any], source: str) -> list[str]:
              f"added, {out['skipped']} already stored"]
     if out["experiments"]:
         lines.append(f"new results in arms: {', '.join(out['experiments'])}")
+    if out.get("long_table"):
+        lt = out["long_table"]
+        lines.append(f"a long table (one value a row): {lt['rows']} rows of {lt['names']} / "
+                     f"{lt['values']} read as {lt['read_as']}, one column per {lt['names']}")
+    if out.get("history_rows"):
+        lines.append(f"{out['history_rows']} rows were a training history (a step column): "
+                     "each run is its last logged value by step" + (
+                         f"; {out['history_rows_without_metric']} more rows of those runs "
+                         f"hold no {' / '.join(out.get('metrics') or []) or 'metric'}"
+                         if out.get("history_rows_without_metric") else ""))
     if out["unfinished"]:
         per = "; ".join(f"{arm} " + ", ".join(f"{n} {st}" for st, n in sorted(states.items()))
                         for arm, states in sorted(out["unfinished"].items()))

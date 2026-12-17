@@ -176,7 +176,7 @@ runlab import runs.csv --project resnet-aug --metric val_acc
 |---|---|
 | Arm | W&B: the run's group, else its sweep, else its name; MLflow: the `runlab.experiment` tag, else the run name; CSV: the `experiment` column. `--arm KEY` uses a config key instead (e.g. `--arm optimizer`). |
 | Seed | The `seed`, `seed_everything` or `random_seed` config key (MLflow: also the `runlab.seed` tag). |
-| Metrics | Each `--metric` (repeat it, or comma-separate), from the run's summary (W&B) or latest value (MLflow). |
+| Metrics | Each `--metric` (repeat it, or comma-separate), from the run's summary (W&B) or latest value (MLflow). A CSV holding each run's training history (an `epoch`, `step`, `_step` or `global_step` column, as Lightning's `metrics.csv`) gives each run's last logged value; a long table, one value a row (`tag` / `value`, `metric` / `value`), is read one column per name. |
 | Params | Every other config key, flattened (`optimizer.lr`); they make the equal-budget check work. |
 
 Unfinished runs (running, crashed, killed) are left out and counted, so a half-trained seed never
