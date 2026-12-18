@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "runlab-client"
-version = "0.4.14"
+version = "0.4.15"
 description = "Did my change actually help? Verdicts over seeds with confidence intervals, for AI researchers, ML engineers and their coding agents. Python client and CLI for RunLab; standard library only."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,7 +28,7 @@ classifiers = [
 
 [project.optional-dependencies]
 # `runlab verdict` reads a YAML spec with it; without it the spec must be JSON
-yaml = ["PyYAML>=6"]
+yaml = ["PyYAML>=6.0.4"]
 # `runlab-client mcp`: RunLab's verdict tools for coding agents, over the official MCP SDK
 mcp = ["mcp>=2.2,<3"]
 # `runlab import wandb://ENTITY/PROJECT` and `mlflow://EXPERIMENT`: read on this machine with

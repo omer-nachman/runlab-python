@@ -4,6 +4,15 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.15 (2026-12-17)
+
+### Security
+- `runlab verdict` refuses a spec (`.runlab/verdict.yml`) that uses YAML aliases (`*name`):
+  a few hundred bytes of nested aliases expanded to millions of values in memory. Write each
+  value out instead.
+- The `yaml` extra needs PyYAML 6.0.4 or later; 6.0.3 and earlier take seconds and gigabytes
+  to load a few hundred bytes of nested merge keys (`<<`).
+
 ## 0.4.14 (2026-12-17)
 
 ### Fixed

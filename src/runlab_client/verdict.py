@@ -107,6 +107,11 @@ def _load(text: str) -> Any:
             raise SpecError('the spec is not JSON; for YAML install PyYAML: '
                             'pip install "runlab-client[yaml]"') from None
     try:
+        # A spec needs no anchors: a few hundred bytes of nested aliases expand to millions
+        # of items once an error message or check walks them, so refuse them while parsing.
+        events = yaml.parse(text, Loader=yaml.SafeLoader)
+        if any(isinstance(ev, yaml.AliasEvent) for ev in events):
+            raise SpecError("the spec uses YAML aliases (*name); write each value out")
         return yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise SpecError(f"the spec is not valid YAML: {exc}") from None
