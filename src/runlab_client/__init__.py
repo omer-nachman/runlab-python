@@ -43,9 +43,12 @@ as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK.
 Standard library only, Python 3.10+. Each method is one operation of openapi.json
 (`import_from`: one `import_runs` call per 10,000 rows). Errors raise RunLabError with the
 HTTP status, RunLab's message and the request id. Reads, and the writes RunLab stores only
-once (plan, record / result, import, compare, compare_evals, work, link), are retried on
-connection errors and on 429, 502, 503 and 504: after RunLab's Retry-After when it sends one
-(at most 60 s), else with exponential backoff. Starting a study is never retried.
+once (plan, record / result, import, compare, compare_evals, work, link, verify_deliverable),
+are retried on connection errors and on 429, 502, 503 and 504: after RunLab's Retry-After
+when it sends one (at most 60 s), else with exponential backoff. Research requests (`ask`,
+`file_request`, `register_request`, `start_request`, `deliverable`, `verify_deliverable`)
+price a study before running; `unlink`, starting a study, and filing/registering/starting a
+request are never retried.
 """
 
 from __future__ import annotations
@@ -74,7 +77,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.15"
+__version__ = "0.4.16"
 
 DEFAULT_URL = "https://runlab.tools"
 

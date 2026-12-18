@@ -37,6 +37,8 @@ interval, checked against a plan registered before the seeds ran.
    - From Python: `result(project=..., arm=..., seed=s, <metric>=value)` or `record(project=..., results=text)` with `RESULT: <arm> <metric>=<value> seed=<n>` lines.
    - From existing tracker runs: `runlab import wandb://ENTITY/PROJECT --project P --metric M` (or
      `mlflow://EXPERIMENT`, or a `.csv` path); unfinished runs are left out and counted.
+   - For offline export (no sign-in, including `lmeval:DIR` and `inspect:LOGS` / `.eval`):
+     `runlab format SOURCE --project P [--metric M] -o FILE` writes a sealed `runlab.format/v1` file.
 3. **Compare once, after all N seeds:** `v = compare(project=..., a=..., b=..., metric=...)`.
 4. **Report** to the user: quote `v["text"]`, then state `v["verdict"]`, `v["prereg"]["status"]`,
    and every entry in `v["warnings"]`.
@@ -60,15 +62,18 @@ interval, checked against a plan registered before the seeds ran.
   LangSmith experiment records), use `compare_evals(project=..., a=..., b=..., source=...)`.
 - On a 400, read the message — it explains what is wrong and suggests the closest match for typos.
 - When the user names a budget rather than a seed count ("is it worth $20 to find out?"), use a
-  research request: `r = ask(project, a, b, metric, max_usd, hours_per_run, cmd="<train
-  command with {arm} {seed}>", usd_per_hour=...)`. Tell the user the quote
-  (`r["quote"]["status"]`, `p_decided`, `usd_mean`) and `r["decision"]["outcome"]`. A
-  `declined` request ran nothing; its `decision["reason"]` names the cap that would decide.
-  Report `win_pending_audit` as a win not yet re-run on fresh seeds, never as `supported`.
-- The client retries reads and idempotent writes (`plan`, `record`/`result`, `import_runs`,
-  `compare`, `compare_evals`, `work`, `link`) on connection errors and 429/502/503/504; it never
-  retries starting a study or filing, registering or starting a request. Re-sending `RESULT:`
-  lines or imported rows is safe (duplicates are skipped).
+  research request: `r = ask(project=..., change=..., baseline=..., metric=..., max_usd=...,
+  hours_per_run=..., effect=..., sd=..., cmd="<train command with {arm} {seed}>", usd_per_hour=...)`.
+  Pass `effect` and `sd` unless ≥ 2 pilot seeds per arm are already recorded; `max_usd` must buy at
+  least 4 pairs (3 + 1 headroom). Tell the user the quote (`r["quote"]["status"]`, `p_decided`,
+  `usd_mean`) and `r["decision"]["outcome"]`. A `declined` request ran nothing (do not call
+  `deliverable` on it); its `decision["reason"]` names the cap that would decide. When `state ==
+  "decided"`, fetch and check the bundle with `deliverable(r["id"])` and `verify_deliverable(d)`.
+  Report `win_pending_audit` as a win not yet replicated on fresh seeds, never as `supported`.
+- The client retries reads and idempotent writes (`plan`, `record`/`result`, `import_runs`/
+  `import_from`, `compare`, `compare_evals`, `work`, `link`, `verify_deliverable`) on connection
+  errors and 429/502/503/504; it never retries `unlink`, starting a study, or filing, registering,
+  or starting a request. Re-sending `RESULT:` lines or imported rows is safe (duplicates are skipped).
 - For pull-request checks, use `runlab verdict` (README, "Pull-request check") with `{sha7}` in arm
   names so each push is compared once.
 

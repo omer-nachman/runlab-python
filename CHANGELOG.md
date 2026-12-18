@@ -4,6 +4,20 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.16 (2026-12-18)
+
+### Fixed
+- Docs and API spec (`README.md`, `AGENTS.md`, `llms.txt`, `openapi.json`, `__init__.py`,
+  `__main__.py`, `openformat.py`): documented `runlab format` (`openformat.emit`) across the
+  README, CLI/Python references, `AGENTS.md`, `llms.txt`, and `__main__.py`; fixed the research
+  requests example (`effect`/`sd`, distinct arm name, and `declined` guard), 4-pair cap math
+  (3 test pairs + 1 headroom pair), worker step-by-step chain, `win_pending_audit`/`refused`
+  wording, `fileRequest` metric auto-direction, and `request_templates()` `max_usd_ceiling`;
+  synced the lower-is-better metric list and retry rules (`verify_deliverable`, `unlink`);
+  expanded `runlab worker` flags, clarified `compare_evals` inputs and `runlab verdict`
+  placeholders, tightened the README intro, and replaced ellipsis placeholders in the
+  `runlab demo` output snippet with real output lines.
+
 ## 0.4.15 (2026-12-17)
 
 ### Security

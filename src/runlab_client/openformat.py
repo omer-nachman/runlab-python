@@ -965,7 +965,8 @@ def add_parser(sub: Any) -> None:
                     "one; default otherwise: every metric)")
     fm.add_argument("--arm", metavar="KEY", help="the config key (CSV: column) naming each "
                     "run's arm (default: W&B group, MLflow runlab.experiment tag or run name, "
-                    "CSV experiment column)")
+                    "CSV experiment column, lm-eval model, Inspect experiment metadata or "
+                    "model + varying settings)")
     fm.add_argument("--tracking-uri", default="", metavar="URI",
                     help="MLflow tracking URI (default: MLFLOW_TRACKING_URI, else MLflow's own)")
     fm.add_argument("--include-unfinished", action="store_true", help="also write crashed, "

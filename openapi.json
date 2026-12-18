@@ -395,7 +395,7 @@
                       "higher",
                       "lower"
                     ],
-                    "description": "`higher`, `lower` or `auto` (default: lower for names with loss, error, err, perplexity, ppl, wer, cer, mse, mae, rmse, nll, latency, fid (and fid50k, fid10k), kid, regret, bpb, bpc, bpd, bits_per_byte, bits_per_char, bits_per_dim, cross_entropy, xent, kl, ece, fpr, fnr, eer as a whole word; else higher)."
+                    "description": "`higher`, `lower` or `auto` (default: lower for names with loss, error, err, perplexity, ppl, wer, cer, mse, mae, rmse, rmsle, nmse, medae, mape, smape, medape, mase, crps, nll, latency, time, runtime, walltime, seconds, cost, usd, fid/kid (also fid50k, kid10k), lpips, w2, w_2, wasserstein, regret, bpb, bpc, bpd, bits_per_byte, bits_per_char, bits_per_dim, cross_entropy, xent, kl, ece, fpr, fnr, eer as a whole word; else higher)."
                   },
                   "rope": {
                     "type": "number",
@@ -3035,12 +3035,12 @@
                     "type": "string",
                     "minLength": 1,
                     "pattern": "\\S",
-                    "description": "The metric; higher is better unless the plan says otherwise."
+                    "description": "The metric; direction is auto-detected from the name (lower for loss, error, latency, cost, perplexity, etc.; see registerPlan), else higher."
                   },
                   "max_usd": {
                     "type": "number",
                     "exclusiveMinimum": 0,
-                    "description": "The hard dollar cap; the request never spends more."
+                    "description": "The hard dollar cap; must buy at least 4 declared seed pairs (3 test pairs plus 1 headroom pair; one pair = 2 * hours_per_run * usd_per_hour)."
                   },
                   "hours_per_run": {
                     "type": "number",
@@ -5001,7 +5001,7 @@
                   "declined",
                   "error"
                 ],
-                "description": "`supported`: the change won and a re-run on fresh seeds agreed;\n`win_pending_audit`: it won, the re-run has not finished; `not_replicated`: it won,\nthe re-run did not agree; `refused`: a reviewer found a flaw in the win (named in\nthe deliverable); `worse`: the baseline won; `no_effect`: stopped as futile, or\nequivalent; `inconclusive`: the cap came first (the interval at the stop is\nreported); `over_budget`: spent more than `max_usd`; `declined`: the quote said a\ndecision within the cap was unlikely; `error`: the run ended without a decision.\n"
+                "description": "`supported`: the change won and a re-run on fresh seeds agreed;\n`win_pending_audit`: it won, not yet replicated on fresh seeds; `not_replicated`: it won,\nthe re-run did not agree; `refused`: a reviewer found a flaw in the win (named in\nthe deliverable); `worse`: the baseline won; `no_effect`: stopped as futile, or\nequivalent; `inconclusive`: the cap came first (the interval at the stop is\nreported); `over_budget`: spent more than `max_usd`; `declined`: the quote said a\ndecision within the cap was unlikely; `error`: the run ended without a decision.\n"
               },
               "spent_usd": {
                 "type": [
