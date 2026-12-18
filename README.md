@@ -620,11 +620,13 @@ deprecation warnings.
 <details>
 <summary>Simulation benchmarks on skewed raw-scale metrics</summary>
 
-Every test is checked by simulation (10,000 simulated experiments per case at 3, 5, 10, and 30
-seeds; failures must reproduce on a second run). For common skewed names (`latency_ms`, `cost_usd`,
-`val_ppl`, memory, throughput), `scale="auto"` uses the log scale by default; the raw-scale limits
-below still apply when `scale="raw"` is used (a skewness warning was tested and dropped because it
-missed most false wins):
+Every test is checked by simulation in over 1,100 settings (one test, one noise shape such as
+normal, heavy-tailed or skewed, and one seed count, mostly 3, 5, 10 or 30): each setting runs
+1,000–10,000 simulated experiments whose true answer is known, such as a change that does nothing,
+and counts how often the test is wrong. A failure counts only if it repeats on a second run.
+For common skewed names (`latency_ms`, `cost_usd`, `val_ppl`, memory, throughput), `scale="auto"`
+uses the log scale by default; the raw-scale limits below still apply when `scale="raw"` is used
+(a skewness warning was tested and dropped because it missed most false wins):
 
 | Case (on raw scale) | What goes wrong | Measured (target) | How to avoid it |
 |---|---|---|---|

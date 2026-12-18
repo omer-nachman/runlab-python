@@ -4,6 +4,13 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.17 (2026-12-18)
+
+### Fixed
+- Docs: "Known limits" says what its simulation checks are: over 1,100 settings (a test, a
+  noise shape, a seed count), each run on 1,000–10,000 simulated experiments with a known true
+  answer.
+
 ## 0.4.16 (2026-12-18)
 
 ### Fixed
