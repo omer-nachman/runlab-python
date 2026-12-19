@@ -4,6 +4,20 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.19 (2026-12-19)
+
+### Added
+- `runlab-client mcp` stores runs already logged: the tools `import_runs` (a run table in
+  hand, one object per run) and `import_from` (W&B, MLflow or a CSV file, read on this machine
+  as `runlab import` reads them), so `compare` judges them before any new seed runs.
+- `runlab-client mcp` signs in from the agent: the tool `login` returns a link and a code for
+  you to approve in a browser, and its next call saves the key as `runlab login` does (the key
+  is never shown to the agent). A tool answering 401 now says to call it. `--read-only` serves
+  it too.
+- `runlab-client mcp` offers the prompt `did_it_help` (`/mcp__runlab__did_it_help` in Claude
+  Code): sign-in, runs already logged, a plan before any seed, equal-budget seeds, the verdict
+  and what a write-up may quote, in order.
+
 ## 0.4.18 (2026-12-19)
 
 ### Fixed

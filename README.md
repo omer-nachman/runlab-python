@@ -503,15 +503,16 @@ Give an agent RunLab's verdict tools directly over [MCP](https://modelcontextpro
 
 ```bash
 pip install -U 'runlab-client[mcp]'          # adds the official MCP Python SDK
-runlab login                                 # once per machine, if you haven't
+runlab login                                 # once per machine (or the agent calls `login`)
 claude mcp add runlab -- runlab-client mcp   # Claude Code; other clients: same stdio command
 ```
 
 Other MCP clients (Codex, Cursor, VS Code, …) take the same command, `runlab-client mcp` (identical
 to `runlab mcp`, and safer in MCP configs where `PATH` varies). Each tool makes one API call with
 your sign-in (saved key or `RUNLAB_TOKEN` / `RUNLAB_URL`) and returns compact JSON (at most 60,000
-characters). Pass `--read-only` to expose only the five read tools. `runlab-client mcp` runs no
-training commands itself — the agent (or you) runs the seeds or the `worker` command it returns.
+characters). Pass `--read-only` to expose only the five read tools and `login`. `runlab-client mcp`
+runs no training commands itself — the agent (or you) runs the seeds or the `worker` command it
+returns; `import_from` only reads runs you already logged, with your own tracker sign-in.
 
 | Tool | Mode | What it does |
 |---|---|---|
@@ -520,11 +521,19 @@ training commands itself — the agent (or you) runs the seeds or the `worker` c
 | `get_verdict` | read | One verdict in full, with each seed's value per arm. |
 | `report` | read | Which verdicts a write-up may quote after multiple-testing adjustment. |
 | `study_status` | read | One study's state, or the newest studies. |
+| `login` | sign-in | Sign this machine in: returns a link and a code for you to approve in a browser; the next call saves the key (never shown to the agent). |
 | `plan_study` | write | Pre-register a comparison before any seed runs (`scale`, `rope`, `margin_pct`, `stopping`). |
 | `record_results` | write | Store `RESULT:` lines (a training log works); repeats are skipped. |
+| `import_runs` | write | Store a run table already in hand (one object per run: arm, seed, metrics, params); repeats are skipped. |
+| `import_from` | write | Read runs already logged in W&B, MLflow or a CSV file on this machine and store them (as `runlab import`). |
 | `compare` | write | Verdict on the recorded seeds (`margin`, `margin_pct`); counts as a look. |
 | `compare_evals` | write | Two eval runs (benchmark or LLM-judged answers) compared item by item, sent inline; verdict is recorded. |
 | `start_worker_study` | write | Start a local worker study and return the `runlab-client worker` command to run. |
+
+The prompt `did_it_help` (arguments `change`, `baseline`, `metric`, `project`, all optional)
+walks the agent through the whole test: sign-in, runs already logged, a plan before any seed,
+equal-budget seeds, the verdict, and what a write-up may quote. In Claude Code:
+`/mcp__runlab__did_it_help mixup baseline acc`, or with no arguments to let the agent ask.
 
 ## Reference
 

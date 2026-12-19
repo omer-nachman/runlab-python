@@ -2,20 +2,24 @@
 
 Your agent's MCP client (Claude Code, Codex, Cursor, VS Code, ...) starts it as a subprocess
 and talks to it over stdio. Every tool is one request to the public API (openapi.json), sent
-with your own sign-in (`runlab-client login`, or RUNLAB_TOKEN / RUNLAB_URL), so the agent
-can read and write exactly what you can, nothing more. Nothing runs on your machine: seeds
-run where you run `runlab-client worker`.
+with your own sign-in (`runlab-client login`, the `login` tool, or RUNLAB_TOKEN / RUNLAB_URL),
+so the agent can read and write exactly what you can, nothing more. Nothing trains on your
+machine: seeds run where you run `runlab-client worker`; `import_from` only reads the runs you
+already logged (W&B, MLflow, a CSV file) with your own tracker sign-in.
 
     pip install -U 'runlab-client[mcp]'     # the official MCP Python SDK
     claude mcp add runlab -- runlab-client mcp
 
-`--read-only` serves only the tools that read. Answers are compact JSON, cut at 60,000
-characters. RunLab counts the verdicts asked for here under the surface `mcp-client`.
+`--read-only` serves only the tools that read, and `login`. Answers are compact JSON, cut at
+60,000 characters. The prompt `did_it_help` (in Claude Code: `/mcp__runlab__did_it_help`)
+walks the agent through the whole test. RunLab counts the verdicts asked for here under the
+surface `mcp-client`.
 """
 
 import inspect
 import json
 import shlex
+import threading
 import time
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
@@ -25,20 +29,25 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import RunLab, RunLabError, __version__, config_dir
+from . import RunLab, RunLabError, __version__, config_dir, login, saved_login
 
 SURFACE = "mcp-client"           # how RunLab counts the verdicts asked for here
 MAX_CHARS = 60_000               # longest answer handed to the agent
 FIRST_MARK = "mcp-first-verdict"   # in config_dir(): this machine already had a first verdict
+LINK_WAIT_S = 60                 # longest wait for RunLab to hand out a sign-in link
 
 GUIDE_READ = (
     "RunLab says whether a change (arm a) beat its baseline (arm b) on a metric, from the "
     "seeds recorded for both. Read past verdicts with research_verdicts and get_verdict, "
     "running or finished seed studies with study_status, and before you write results up, "
     "report: which verdicts may be quoted and which not, and why. whoami checks the "
-    "sign-in. Answers are compact JSON.")
+    "sign-in; when a tool says this machine is not signed in, call login and show the user "
+    "the lines it returns (a link and a code to approve), then call login again. Answers "
+    "are compact JSON.")
 GUIDE_WRITE = (
-    " To test a change yourself: plan_study before any seed runs (it fixes n_max and the "
+    " Runs already logged (W&B, MLflow, a CSV file, a results table) go in with import_from "
+    "or import_runs, and compare judges them at once. To test a change yourself: plan_study "
+    "before any seed runs (it fixes n_max and the "
     "stopping rule), run the seeds, send their `RESULT: <arm> <metric>=<value> seed=<n>` "
     "lines with record_results, then compare. Claim an improvement only when the verdict is "
     "neither refused nor insufficient; insufficient asks for more seeds. To hand the seeds "
@@ -54,6 +63,8 @@ ArmName = Annotated[str, Field(min_length=1, max_length=200)]
 Better = Literal["auto", "higher", "lower"]
 Scale = Literal["auto", "raw", "log", "logit", "rank"]
 Limit = Annotated[int, Field(ge=1, le=500)]
+Metrics = Annotated[list[ArmName], Field(min_length=1, max_length=50,
+                                         description="The metric names (columns) to store")]
 Usd = Annotated[float, Field(gt=0, le=100_000)]
 Placeholders = Annotated[dict[str, str | int | float] | None, Field(
     description='Values for the command\'s {placeholders}, both arms, e.g. {"lr": 0.001}')]
@@ -77,11 +88,42 @@ def compact(obj: Any, limit: int = MAX_CHARS) -> str:
 def explain(exc: RunLabError) -> str:
     """The tool error an agent sees: RunLab's own message, plus the fix when it is sign-in."""
     if exc.status == 401:
-        return (f"{exc}. Sign in on this machine with `runlab-client login` (or set "
-                "RUNLAB_TOKEN), then restart `runlab-client mcp`.")
+        return (f"{exc}. Sign in: call the login tool and show the user what it returns (or "
+                "run `runlab-client login` on this machine, or set RUNLAB_TOKEN, then restart "
+                "`runlab-client mcp`).")
     if exc.status == 0:
         return f"{exc}. Check RUNLAB_URL and this machine's network."
     return str(exc)
+
+
+class SignIn:
+    """One `login` (the function `runlab-client login` runs) on a thread of its own, so the
+    tool can answer with the link and the code while the sign-in waits for the approval."""
+
+    def __init__(self, url: str) -> None:
+        self.lines: list[str] = []         # what login says to the user, for the agent to show
+        self.shown = threading.Event()     # the link and the code are in `lines`
+        self.done = threading.Event()
+        self.error: BaseException | None = None
+        threading.Thread(target=self._run, args=(url,), name="runlab-login",
+                         daemon=True).start()
+
+    def _say(self, line: str) -> None:
+        # login's last line before it waits ("Waiting for you to approve ... (Ctrl-C to
+        # stop)") is for a terminal: here it only marks that the link and code are out
+        if line.startswith("Waiting for you"):
+            self.shown.set()
+        else:
+            self.lines.append(line)
+
+    def _run(self, url: str) -> None:
+        try:
+            login(url, show=self._say)
+        except BaseException as exc:  # noqa: BLE001 - handed to the next login call
+            self.error = exc
+        finally:
+            self.done.set()
+            self.shown.set()
 
 
 class Tools:
@@ -93,6 +135,8 @@ class Tools:
         self.rl = rl
         self.started = time.monotonic() if started is None else started
         self.timed = False
+        self.signin: SignIn | None = None
+        self.lock = threading.Lock()       # one sign-in at a time
 
     # ---------------------------------------------------------------- read
     def whoami(self) -> dict[str, Any]:
@@ -131,6 +175,42 @@ class Tools:
         if study_id:
             return self.rl.study(study_id)
         return {"studies": self.rl.studies(project, limit)}
+
+    # ------------------------------------------------------------- sign-in
+    def login(self, wait: Annotated[int, Field(ge=0, le=60, description=(
+            "Seconds to wait for the user's approval of a sign-in already started"))] = 20
+              ) -> dict[str, Any]:
+        """Sign this machine in to RunLab with GitHub, without a terminal. The first call
+        returns `tell_user`: a link and a code; show them to the user, who opens the link on
+        any device, checks the code, signs in and approves. Call login again to finish (it
+        waits up to `wait` seconds): the key is saved on this machine as `runlab-client login`
+        saves it, never shown, and every tool then uses it. Already signed in: who, as whoami
+        says."""
+        with self.lock:
+            s = self.signin
+            if s is None:
+                if self.rl.token:
+                    try:
+                        return {"signed_in": True, **self.whoami()}
+                    except RunLabError as exc:
+                        if exc.status != 401:
+                            raise
+                s = self.signin = SignIn(self.rl.url)
+                s.shown.wait(LINK_WAIT_S)
+            else:
+                s.done.wait(wait)
+            if not s.done.is_set():
+                return {"signed_in": False, "tell_user": list(s.lines), "next": (
+                    "Show tell_user to the user; once they approved in the browser, call "
+                    "login again.")}
+            self.signin = None
+            if isinstance(s.error, RunLabError):
+                raise ToolError(f"The sign-in did not finish: {s.error}. Call login again "
+                                "for a new link.")
+            if s.error is not None:
+                raise s.error
+            self.rl.token = saved_login()[1]
+            return {"signed_in": True, **self.whoami()}
 
     # --------------------------------------------------------------- write
     def plan_study(self, project: Project, a: ArmName, b: ArmName, metric: ArmName,
@@ -176,6 +256,48 @@ class Tools:
         and metric (`RESULT: new acc=0.912 seed=3`). Lines RunLab already holds are not
         stored twice (`already`)."""
         return self.rl.record(project, results)
+
+    def import_runs(self, project: Project, rows: Annotated[list[dict[str, Any]], Field(
+            min_length=1, max_length=10_000, description=(
+                "One object per run: its arm, its seed, each metric; every other key is a "
+                "param, e.g. {\"experiment\": \"lora\", \"seed\": 0, \"acc\": 0.91, "
+                "\"lr\": 0.0003}"))],
+                    metrics: Metrics,
+                    experiment: Annotated[str, Field(min_length=1, max_length=200, description=(
+                        "The key that names each run's arm"))] = "experiment",
+                    seed: Annotated[str, Field(min_length=1, max_length=200, description=(
+                        "The key that names each run's seed"))] = "seed",
+                    source: Annotated[str, Field(max_length=200, description=(
+                        "Where the runs came from: wandb, mlflow, ... (default api)"))] = ""
+                    ) -> dict[str, Any]:
+        """Store a run table already in hand (a DataFrame's records, a tracker export, a
+        results table in the repo), one object per run: pipeline step 1, so compare can judge
+        runs you already have before any new seed runs. At most 10,000 rows (2 MiB) a call;
+        the same rows sent again store nothing twice. Returns runs, added, skipped (already
+        stored), diverged (NaN / inf values) and experiments (the arms)."""
+        return self.rl.import_runs(project, rows, metrics, experiment=experiment, seed=seed,
+                                   source=source or None)
+
+    def import_from(self, source: Annotated[str, Field(
+            min_length=1, max_length=2000, description=(
+                "wandb://ENTITY/PROJECT, mlflow://EXPERIMENT, or the path of a .csv file on "
+                "this machine (absolute is safest)"))],
+                    project: Project, metrics: Metrics,
+                    arm: Annotated[str, Field(max_length=200, description=(
+                        "The run setting that names each run's arm (default: the tracker's "
+                        "group or run name)"))] = "",
+                    tracking_uri: Annotated[str, Field(max_length=2000, description=(
+                        "MLflow's tracking URI (default: MLflow's own setting)"))] = "",
+                    include_unfinished: bool = False) -> dict[str, Any]:
+        """Runs already logged in W&B, MLflow or a CSV file, read on this machine with your own
+        tracker sign-in and stored as import_runs stores them (`runlab import`): pipeline step
+        1. Reading W&B or MLflow needs its client (extras `wandb`, `mlflow`). Runs that did not
+        finish are left out unless include_unfinished. Returns the summed counts, unfinished
+        (runs not sent, per arm and state), left_out and next (how to record the next runs as
+        they finish)."""
+        return self.rl.import_from(source, project, metrics, arm=arm or None,
+                                   tracking_uri=tracking_uri,
+                                   include_unfinished=include_unfinished)
 
     def compare(self, project: Project, a: ArmName, b: ArmName, metric: ArmName,
                 better: Better = "auto",
@@ -246,8 +368,40 @@ class Tools:
 
 
 READ = ("whoami", "research_verdicts", "get_verdict", "report", "study_status")
-WRITE = ("plan_study", "record_results", "compare", "compare_evals", "start_worker_study")
+SIGN_IN = ("login",)             # served with --read-only too: reading needs a sign-in
+WRITE = ("plan_study", "record_results", "import_runs", "import_from", "compare",
+         "compare_evals", "start_worker_study")
 RECORDED = ("compare", "compare_evals", "start_worker_study")   # each call adds a record
+OPEN_WORLD = ("import_from",)    # reaches W&B or MLflow as well as RunLab
+
+
+def did_it_help(change: str = "", baseline: str = "", metric: str = "",
+                project: str = "") -> str:
+    """Test whether a change beat its baseline with RunLab, step by step: sign-in, runs
+    already logged, a plan before any seed, equal budgets, the verdict, what may be quoted."""
+    change = change or "the change on this branch"
+    baseline = baseline or "its baseline (the code before the change)"
+    metric = f"the metric {metric}" if metric else (
+        "the metric this project reports (name it, and whether higher is better, first)")
+    project = f"RunLab project {project}" if project else (
+        "a RunLab project named after this repository")
+    return f"""Find out with RunLab's tools whether {change} beat {baseline} on {metric}, in \
+{project}. Claim only what RunLab's verdict supports.
+
+1. Call whoami. If it says this machine is not signed in, call login, show me the lines it \
+returns, and call login again once I have approved.
+2. If runs of both arms already exist (W&B, MLflow, a CSV file, a results table), store \
+them with import_from or import_runs, then compare. If the verdict decides, skip to step 6.
+3. Otherwise call plan_study before any seed runs: the hypothesis, n_max (start at 5 or more \
+seeds per arm and follow the power check it returns), stopping msprt.
+4. Run both arms with the same seeds and the same budget (steps, epochs, data, tuning \
+trials, hardware); change nothing else. Print `RESULT: <arm> <metric>=<value> seed=<n>` \
+once per seed and arm, and send the output with record_results. Or call start_worker_study \
+and run the `run` command it returns, then follow it with study_status.
+5. Call compare. insufficient means more seeds; refused says why (a gate or the plan).
+6. Tell me the verdict in its own words, with the effect, its CI and p, and the seeds per \
+arm. Say it improved only on a_better.
+7. Before writing results up anywhere, call report and quote only the verdicts it allows."""
 
 
 def _mark(name: str) -> None:
@@ -268,8 +422,8 @@ def _tool(fn: Callable[..., Any]) -> Callable[..., str]:
             return compact(fn(**kw))
         except RunLabError as exc:
             raise ToolError(explain(exc)) from None
-        except ValueError as exc:
-            raise ToolError(str(exc)) from None
+        except (ValueError, OSError, RuntimeError) as exc:   # a bad source, a missing file,
+            raise ToolError(str(exc)) from None               # a tracker client not installed
 
     run.__name__, run.__doc__ = fn.__name__, fn.__doc__
     run.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]  # input schema
@@ -286,13 +440,21 @@ def build(rl: RunLab, read_only: bool = False) -> MCPServer:
     for name in READ:
         app.add_tool(_tool(getattr(tools, name)), name=name, structured_output=False,
                         annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
+    for name in SIGN_IN:
+        # it saves a key on this machine, and only after the user approved in a browser
+        app.add_tool(_tool(getattr(tools, name)), name=name, structured_output=False,
+                        annotations=ToolAnnotations(
+                            read_only_hint=False, destructive_hint=False,
+                            idempotent_hint=True, open_world_hint=False))
     for name in () if read_only else WRITE:
         # a compare is recorded each time and counts as a look; the others store each once
         app.add_tool(_tool(getattr(tools, name)), name=name, structured_output=False,
                         annotations=ToolAnnotations(
                             read_only_hint=False, destructive_hint=False,
                             idempotent_hint=name not in RECORDED,
-                            open_world_hint=False))
+                            open_world_hint=name in OPEN_WORLD))
+    if not read_only:
+        app.prompt(name="did_it_help", title="Did my change help?")(did_it_help)
     return app
 
 

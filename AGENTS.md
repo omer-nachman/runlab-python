@@ -22,7 +22,10 @@ interval, checked against a plan registered before the seeds ran.
 - **MCP (optional):** With `pip install -U 'runlab-client[mcp]'`, register `runlab-client mcp` as
   a stdio MCP command (e.g. `claude mcp add runlab -- runlab-client mcp`). Its tools follow the
   same loop (`plan_study`, `record_results`, `compare`, `compare_evals`, `report`, plus `whoami`,
-  `research_verdicts`, `get_verdict`, `study_status`, `start_worker_study`) and rules below.
+  `research_verdicts`, `get_verdict`, `study_status`, `start_worker_study`, `import_runs`,
+  `import_from` for runs already logged) and rules below. Not signed in: call `login` and show
+  the user the link and code it returns, then call it again. The prompt `did_it_help` walks
+  the whole test.
 
 ## The loop
 
