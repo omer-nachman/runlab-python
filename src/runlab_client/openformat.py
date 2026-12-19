@@ -66,6 +66,13 @@ MASK = "***REDACTED***"
 FINISHED = ("finished", "complete", "completed")
 RUNNING = tuple("running pending preempting scheduled waiting queued unindexed".split())
 SEED_KEYS = tuple("seed seed_everything random_seed".split())
+# a table's `state` / `status` column is the run's state only when each value is a run state
+STATE_COLS = ("state", "status")
+STOPPED = tuple("crashed failed fail killed error errored canceled cancelled preempted pruned "
+                "aborted interrupted terminated timeout".split())
+RUN_STATES = frozenset(FINISHED + RUNNING + STOPPED)
+# the arm of a row of MLflow's runs table, as `mlflow://` names it
+ARM_TAGS = ("tags.runlab.experiment", "tags.mlflow.runName")
 BUDGET_KEYS = tuple(
     "epochs num_train_epochs max_epochs steps max_steps train_steps total_steps iterations "
     "iters tokens train_tokens budget trials n_trials gpu_hours flops samples train_samples"
@@ -419,15 +426,70 @@ def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, A
              for k, v in r.items()} for r in rows]
 
 
+def _given(value: Any) -> bool:
+    """A cell holding something: not None, NaN or blank."""
+    return value is not None and value == value and str(value).strip() != ""
+
+
+def _tracker_columns(rows: list[dict[str, Any]], wanted: list[str], arm: str | None
+                     ) -> list[dict[str, Any]]:
+    """MLflow's runs table (`mlflow experiments csv`) read as `mlflow://` reads the same runs:
+    `params.lr` is the param `lr` (`params.seed` the seed) unless an `lr` column exists, a
+    metric `acc` absent as named is its `metrics.acc` column, and with no `experiment` column
+    and no `arm` each row's arm is its `ARM_TAGS` value, else its `run_id`."""
+    target = arm or "experiment"
+    present: dict[Any, None] = {}
+    for record in rows:
+        present.update(dict.fromkeys(record))
+    new_name: dict[str, str] = {}
+    for key in present:
+        bare = key.split(".", 1)[1] if isinstance(key, str) and key.startswith("params.") else ""
+        if bare and key != target and bare not in present:
+            new_name[key] = bare
+    for metric in wanted:
+        if metric not in present and "metrics." + metric in present:
+            new_name["metrics." + metric] = metric
+    arm_tags = [t for t in ARM_TAGS if t in present] \
+        if target == "experiment" and target not in present else []
+    if not new_name and not arm_tags:
+        return rows
+    result = []
+    for record in rows:
+        moved = {new_name.get(key, key): value for key, value in record.items()
+                 if key not in arm_tags}
+        if arm_tags:
+            names = [record.get(t) for t in arm_tags] + [record.get("run_id")]
+            moved["experiment"] = next(filter(_given, names), "")
+        result.append(moved)
+    return result
+
+
+def _state_col(rows: list[dict[str, Any]], cols: list[Any]) -> str:
+    """`state`, else a tracker's `State` / `status` column whose every value is a run state (a
+    `status` of `baseline` is a param)."""
+    if "state" in cols:
+        return "state"
+    for col in cols:
+        if not (isinstance(col, str) and col.lower() in STATE_COLS):
+            continue
+        texts = [record[col] for record in rows if record.get(col) not in (None, "")]
+        odd = [t for t in texts if not isinstance(t, str) or t.strip().lower() not in RUN_STATES]
+        if texts and not odd:
+            return col
+    return "state"
+
+
 def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
     """One run per row: `experiment` names the arm, `seed` the seed (else `seed_everything`
-    or `random_seed`, as in a config), `run_id` the run (else `csv:FILE:ROW`), `state` the
-    run's state, the metric columns the metrics; every other column is a param."""
+    or `random_seed`, as in a config), `run_id` the run (else `csv:FILE:ROW`), `state` (or a
+    tracker's `status`) the run's state, the metric columns the metrics; every other column is
+    a param. MLflow's runs table reads as `mlflow://` reads its runs (`_tracker_columns`)."""
     name = Path(path).name
     rows = read_rows(path, (*CSV_NAMES, arm) if arm else CSV_NAMES)
     at = os.stat(path).st_mtime
     if not rows:
         return []
+    rows = _tracker_columns(rows, wanted, arm)
     columns = [c for c in rows[0] if c is not None]
     if not wanted:
         raise ValueError("name the metric column(s), e.g. --metric acc; the other columns "
@@ -442,7 +504,8 @@ def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
                          + (f"; closest: {', '.join(near)}" if near else "")
                          + f" (columns: {', '.join(columns)}; --arm KEY names another "
                          "arm column)")
-    skip = set(wanted) | {"experiment", "seed", "run_id", "state"}
+    state = _state_col(rows, columns)
+    skip = set(wanted) | {"experiment", "seed", "run_id", "state", state}
     seed_cols = [c for c in SEED_KEYS if c in columns] or ["seed"]
     out = []
     for i, row in enumerate(rows, 1):
@@ -453,7 +516,7 @@ def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
         out.append({
             "run_id": row.get("run_id") or f"csv:{name}:{i}", "arm": row.get("experiment"),
             "params": {k: v for k, v in row.items() if k is not None and k not in skip_row},
-            "seed": seed, "env": {}, "state": row.get("state") or None,
+            "seed": seed, "env": {}, "state": row.get(state) or None,
             "at": at,
             "commit": "", "metrics": {k: row[k] for k in wanted if k in row},
             "row": row})

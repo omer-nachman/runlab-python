@@ -4,6 +4,20 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.18 (2026-12-19)
+
+### Fixed
+- `runlab import FILE.csv` and `runlab format FILE.csv` read MLflow's runs table (`mlflow
+  experiments csv`, `mlflow.search_runs(...).to_csv()`) as `runlab import mlflow://` reads the
+  same runs, and as RunLab's own CSV import now reads it: the `status` column is the run's
+  state, so FAILED and KILLED runs are left out and counted and RUNNING runs are never sent;
+  `params.seed` is the seed and every other `params.X` is the param `X` (so `params.epochs`
+  enters the equal-budget check); `--metric acc` reads `metrics.acc`; with no `experiment`
+  column the arm is the `runlab.experiment` tag, else the run name, else the run id. Before,
+  the file sent no run (no `experiment` column); with `--arm tags.mlflow.runName`, failed and
+  running runs went in as finished, and `runlab format` gave every run no seed, so a compare
+  paired nothing and ran an unpaired test.
+
 ## 0.4.17 (2026-12-18)
 
 ### Fixed

@@ -178,28 +178,33 @@ def wide(rows: list[dict[str, Any]], metrics: list[str] | None = None,
 
 
 def read_csv(path: str, metrics: list[str] | None = None,
-             long: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+             long: dict[str, Any] | None = None, arm: str | None = None
+             ) -> list[dict[str, Any]]:
     """One run per row of a CSV file (`read_rows`: also as Excel saves it; a long table read
-    `wide`): its `experiment` column is the arm, every column a param or (when named) a
-    metric."""
-    from .openformat import read_rows
+    `wide`; MLflow's runs table as `mlflow://` reads its runs): its `experiment` column is the
+    arm, `state` (or a tracker's `status`) the run's state, every column a param or (when
+    named) a metric."""
+    from .openformat import _state_col, _tracker_columns, read_rows
 
     name = Path(path).name
+    rows = _tracker_columns(read_rows(path), metrics or [], arm)
+    state = _state_col(rows, list(dict.fromkeys(k for r in rows for k in r)))
     return [_run(f"csv:{name}:{i + 1}", r.get("experiment"),
-                 {k: v for k, v in r.items() if k and k != "state" and v not in (None, "")},
-                 {k: v for k, v in r.items() if k}, r.get("state"))
-            for i, r in wide(read_rows(path), metrics, long)]
+                 {k: v for k, v in r.items()
+                  if k and k not in ("state", state) and v not in (None, "")},
+                 {k: v for k, v in r.items() if k}, r.get(state))
+            for i, r in wide(rows, metrics, long)]
 
 
 def read(kind: str, where: str, *, uri: str = "", client: Any = None,
-         metrics: list[str] | None = None, long: dict[str, Any] | None = None
-         ) -> list[dict[str, Any]]:
-    """The runs `parse` named, read on this machine (`read_csv`'s `metrics` and `long`)."""
+         metrics: list[str] | None = None, long: dict[str, Any] | None = None,
+         arm: str | None = None) -> list[dict[str, Any]]:
+    """The runs `parse` named, read on this machine (`read_csv`'s `metrics`, `long`, `arm`)."""
     if kind == "wandb":
         return read_wandb(where, client)
     if kind == "mlflow":
         return read_mlflow(where, uri, client)
-    return read_csv(where, metrics, long)
+    return read_csv(where, metrics, long, arm)
 
 
 def steps(runs: list[dict[str, Any]]) -> bool:
@@ -366,7 +371,7 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
         raise ValueError("name the metric(s) to import, e.g. acc")
     kind, where = parse(source)
     long: dict[str, Any] = {}
-    runs = read(kind, where, uri=uri, client=client, metrics=names, long=long)
+    runs = read(kind, where, uri=uri, client=client, metrics=names, long=long, arm=arm)
     if arm is not None:
         has_arm(runs, arm, names)
     runs, unfinished = select(runs, include_unfinished, arm)
