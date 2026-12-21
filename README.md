@@ -9,9 +9,9 @@
 
 RunLab compares a change (an augmentation, loss, prompt, or learning rate) against its baseline
 across random seeds and returns a verdict you can quote — built for AI researchers, ML engineers,
-and their coding agents. Your training stays where it runs; RunLab only receives the results you
-report (at `https://runlab.tools` or your `RUNLAB_URL`), never your code, data, or weights. Python
-3.10+ and **zero dependencies** (standard library only).
+and their coding agents. Your training stays where it runs today: code, data, and weights never
+leave your machine. Only the experiment results you record are sent to RunLab. Python 3.10+ and
+**zero dependencies** (standard library only).
 
 [Quickstart](#quickstart) · [Import runs](#import-runs-you-already-have-wb-mlflow-csv) · [Open format](#open-format-export-runlab-format) · [Studies](#studies-stop-early-as-seeds-run) · [Research requests](#research-requests-a-price-first-an-answer-you-can-check) · [PR checks](#pull-request-check-runlab-verdict) · [Coding agents & MCP](#coding-agents--mcp) · [Reference](#reference) · [API docs](https://omer-nachman.github.io/runlab-python/api.html) · [Changelog](https://github.com/omer-nachman/runlab-python/blob/main/CHANGELOG.md)
 

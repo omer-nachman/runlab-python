@@ -4,6 +4,12 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.20 (2026-12-21)
+
+### Changed
+- README intro states plainly that training, code, data, and weights stay on your machine and
+  only the experiment results you record are sent to RunLab.
+
 ## 0.4.19 (2026-12-19)
 
 ### Added
