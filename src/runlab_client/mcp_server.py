@@ -22,6 +22,7 @@ import shlex
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -295,6 +296,10 @@ class Tools:
         finish are left out unless include_unfinished. Returns the summed counts, unfinished
         (runs not sent, per arm and state), left_out and next (how to record the next runs as
         they finish)."""
+        file = Path(source)
+        if "://" not in source and file.exists() and not file.is_file():
+            # the agent picks the path: opening a named pipe waits until something writes to it
+            raise ValueError(f"{source}: not a regular file")
         return self.rl.import_from(source, project, metrics, arm=arm or None,
                                    tracking_uri=tracking_uri,
                                    include_unfinished=include_unfinished)

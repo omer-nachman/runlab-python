@@ -377,13 +377,17 @@ def _mlflow(where: str, uri: str, client: Any) -> list[dict[str, Any]]:
 DELIMITERS = (",", ";", "\t")
 DECIMAL_COMMA = re.compile(r"\s*[+-]?\d+,\d+(?:[eE][+-]?\d+)?\s*")
 CSV_NAMES = ("experiment", "seed", "run_id", "state")
+CSV_CAP = 256 << 20
 
 
 def _spreadsheet_text(path: str) -> str:
     """A CSV file's text in the encodings Excel saves: "Unicode Text" (UTF-16, with its BOM),
-    "CSV UTF-8" and, on Windows, "CSV (Comma delimited)" in the ANSI code page (cp1252)."""
+    "CSV UTF-8" and, on Windows, "CSV (Comma delimited)" in the ANSI code page (cp1252). At
+    most CSV_CAP bytes: the whole file is held in memory."""
     with open(path, "rb") as fh:
-        data = fh.read()
+        data = fh.read(CSV_CAP + 1)
+    if len(data) > CSV_CAP:
+        raise ValueError(f"{path}: over the {CSV_CAP:,}-byte limit; import it in parts")
     tried = []
     for enc in ("utf-16", "utf-8-sig", "cp1252") if data[:2] in (b"\xff\xfe", b"\xfe\xff") \
             else ("utf-8-sig", "cp1252"):

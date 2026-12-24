@@ -4,6 +4,14 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.21 (2026-12-23)
+
+### Security
+- `runlab-client mcp`: the tool `import_from` reads only regular files. Given the path of a
+  named pipe or a device, the server could stop answering. Added in 0.4.19: upgrade to 0.4.21.
+- A CSV file over 256 MiB is refused instead of being read whole into memory (`import_from`,
+  `runlab import`, `runlab format`).
+
 ## 0.4.20 (2026-12-21)
 
 ### Changed
