@@ -49,6 +49,7 @@ import os
 import re
 import struct
 import sys
+import unicodedata
 import zipfile
 import zlib
 from collections import Counter
@@ -377,6 +378,7 @@ def _mlflow(where: str, uri: str, client: Any) -> list[dict[str, Any]]:
 DELIMITERS = (",", ";", "\t")
 DECIMAL_COMMA = re.compile(r"\s*[+-]?\d+,\d+(?:[eE][+-]?\d+)?\s*")
 CSV_NAMES = ("experiment", "seed", "run_id", "state")
+AMBIGUOUS = "ambiguous CSV columns {} and {}. Give every column a distinct name before import."
 CSV_CAP = 256 << 20
 
 
@@ -400,12 +402,36 @@ def _spreadsheet_text(path: str) -> str:
                      f"{first.start}); save it as CSV UTF-8 and run the import again")
 
 
+def _distinct(header: list[str], text: str, sep: str) -> None:
+    """Refuse two columns read as one (a row keeps only the last value at a repeated name):
+    names compared as a spreadsheet user reads them (NFKC, spaces, case: `Seed`, `SEED`), and
+    blank header cells, which Excel writes after the last column used, when one of them holds
+    a value. `runlab research import` applies the same rule."""
+    seen: dict[str, int] = {}
+    blank: list[int] = []
+    for column, name in enumerate(header, start=1):
+        key = unicodedata.normalize("NFKC", name).strip().casefold()
+        if not key:
+            blank.append(column)
+        elif key in seen:
+            raise ValueError(AMBIGUOUS.format(seen[key], column))
+        else:
+            seen[key] = column
+    if len(blank) > 1:
+        for row in csv.reader(io.StringIO(text, newline=""), delimiter=sep):
+            full = [c for c in blank if c <= len(row) and row[c - 1].strip()]
+            if full:
+                other = next(c for c in blank if c != full[0])
+                raise ValueError(AMBIGUOUS.format(*sorted((full[0], other))))
+
+
 def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, Any]]:
     """The rows of a CSV file, also as a spreadsheet saves it: a UTF-8 BOM, `;` or a tab
     between cells (the separator that splits the header into the most cells, the same number
     on each line), decimal commas (`0,85` as `0.85`) in a `;` file, where a locale with
     decimal commas puts them, and a header `Experiment` for `experiment`: each of `names`
-    absent as written is matched once, ignoring case and spaces."""
+    absent as written is matched once, ignoring case and spaces. Two columns of one name
+    (`Seed`, `SEED`) are refused: `_distinct`."""
     text = _spreadsheet_text(path)
     head = text.splitlines()[:20]
 
@@ -415,7 +441,9 @@ def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, A
         return n > 1, all(len(r) == n for r in rows), n
 
     sep = max(DELIMITERS, key=fit)              # a tie keeps ","
-    rows = list(csv.DictReader(io.StringIO(text, newline=""), delimiter=sep))
+    table = csv.DictReader(io.StringIO(text, newline=""), delimiter=sep)
+    _distinct([c.strip() for c in table.fieldnames or []], text, sep)
+    rows = list(table)
     if not rows:
         return []
     cols = {c: c.strip() for c in rows[0] if c is not None}
