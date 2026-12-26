@@ -577,6 +577,10 @@ calls any operation directly).
 | `report(project, *, arm="", metric="", q=0.05)` | `claims`, counts per status, `text` |
 | `verdicts(project="", limit=50, recheck=False)` | `verdicts`, `stale`, and `recheck` when requested |
 | `verdict(id)` | Full verdict: `seeds`, `check`, `now` |
+| `evidence(method="", on="", *, baseline="", metric="", project="", alpha=None)` | What the stored results say about a method: `label` (`supported`, `refuted`, `mixed`, `inconclusive`, `reanalysed_only`, `reported_only`, `unknown`), `groups` (one pooled gain per question), `records`, `text`; with no method, the counts |
+| `evidence_prior(method, on="", *, baseline="", metric="", project="", delta=None, sd=None, alpha=None)` | Before a plan: the gain a new study should expect (`mu`, prediction interval `pi`), `p_gain`, and `seeds` to plan with. A prediction, not a verdict |
+| `evidence_next(method="", on="", *, baseline="", metric="", project="", seeds=5, gpu_h=None, limit=10, alpha=None)` | `rows`: the re-runs most likely to change an answer per GPU-hour, best first; `unpriced`: those with no known cost. Runs nothing |
+| `evidence_history(method, on="", *, baseline="", metric="", project="")`, `evidence_record(record, *, project="")` | `answers` over time and each label change (`flips`); one record with its source |
 | `start_worker_study(project, a, b, metric, max_usd, usd_per_hour, *, params=None, arm_params=None)` | Worker study (`mode: worker`) |
 | `run_worker(id, cmd, *, worker=None, cwd=None, timeout=None, lease_s=None, log=None)` | Runs seed pairs locally until ended; returns the study |
 | `work(id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |

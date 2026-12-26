@@ -77,7 +77,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.22"
+__version__ = "0.4.23"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -368,6 +368,54 @@ class RunLab:
         comparisons (false discovery rate `q`, Benjamini-Hochberg)."""
         return self.request("GET", "/research/report", params={
             "project": project, "arm": arm or None, "metric": metric or None, "q": q})
+
+    # -------------------------------------------------------------- evidence
+
+    def evidence(self, method: str = "", on: str = "", *, baseline: str = "", metric: str = "",
+                 project: str = "", alpha: float | None = None) -> dict[str, Any]:
+        """What RunLab already knows about `method`, before you spend seeds on it: `label`
+        (supported, refuted, mixed, inconclusive, reported_only or unknown), one entry per
+        question in `groups` with the pooled gain and how far to trust it, and the `records`
+        behind them. `on`: words of the task or dataset. No method: the counts of the graph."""
+        return self._evidence("", method, on, baseline, metric, project, alpha=alpha)
+
+    def evidence_prior(self, method: str, on: str = "", *, baseline: str = "", metric: str = "",
+                       project: str = "", delta: float | None = None, sd: float | None = None,
+                       alpha: float | None = None) -> dict[str, Any]:
+        """What a new study of `method` should expect: the likely gain `mu` with its prediction
+        interval `pi`, and `seeds`, a seed count to plan with (`plan(..., n_max=...)`). It
+        predicts; it is not a verdict. `delta`: the smallest gain worth having. `sd`: the
+        seed-to-seed standard deviation of the paired difference, when you know it."""
+        return self._evidence("/prior", method, on, baseline, metric, project,
+                              delta=delta, sd=sd, alpha=alpha)
+
+    def evidence_history(self, method: str, on: str = "", *, baseline: str = "",
+                         metric: str = "", project: str = "") -> dict[str, Any]:
+        """Every logged answer to one evidence question (`answers`, oldest first) and each time
+        its label changed (`flips`)."""
+        return self._evidence("/history", method, on, baseline, metric, project)
+
+    def evidence_next(self, method: str = "", on: str = "", *, baseline: str = "",
+                      metric: str = "", project: str = "", seeds: int = 5,
+                      gpu_h: float | None = None, limit: int = 10,
+                      alpha: float | None = None) -> dict[str, Any]:
+        """Which questions `seeds` more paired seeds would most likely settle or contradict, per
+        GPU-hour (`rows`, best first; `unpriced` where no record states a cost: pass `gpu_h` per
+        paired seed). Runs nothing."""
+        return self._evidence("/next", method, on, baseline, metric, project,
+                              seeds=seeds, gpu_h=gpu_h, limit=limit, alpha=alpha)
+
+    def evidence_record(self, record: str, *, project: str = "") -> dict[str, Any]:
+        """One record of the evidence graph (`runlab.evidence/v1`) by its id."""
+        return self.request("GET", "/research/evidence/records/"
+                            + urllib.parse.quote(record, safe=""),
+                            params={"project": project or None})
+
+    def _evidence(self, path: str, method: str, on: str, baseline: str, metric: str,
+                  project: str, **options: Any) -> dict[str, Any]:
+        return self.request("GET", f"/research/evidence{path}", params={
+            "method": method or None, "on": on or None, "baseline": baseline or None,
+            "metric": metric or None, "project": project or None, **options})
 
     # ---------------------------------------------------- repository links
 

@@ -4,6 +4,16 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.23 (2026-12-25)
+
+### Added
+- The evidence graph from Python: `evidence(method)` answers what the stored results say about a
+  method before you spend seeds on it, `evidence_prior(method)` predicts a new study's gain and
+  how many seeds to plan, `evidence_next()` ranks the re-runs most likely to change an answer
+  per GPU-hour, `evidence_history(method)` lists how an answer changed, and
+  `evidence_record(record)` returns one record with its source. Five new operations under
+  `/api/v1/research/evidence` in `openapi.json`.
+
 ## 0.4.22 (2026-12-25)
 
 ### Fixed

@@ -40,6 +40,10 @@
       "description": "Read recorded verdicts and which of them a write-up may quote."
     },
     {
+      "name": "evidence",
+      "description": "What RunLab already knows about a change, before you spend seeds on it."
+    },
+    {
       "name": "studies",
       "description": "Let RunLab run the seeds of a planned comparison under a dollar cap."
     },
@@ -2333,6 +2337,1163 @@
           },
           "401": {
             "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/evidence": {
+      "get": {
+        "operationId": "queryEvidence",
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Ask what is known about a method",
+        "description": "Your recorded verdicts and decided requests, and the paper claims RunLab re-ran, grouped by\nquestion (a method against a baseline on a task and metric). Each group says how far to\ntrust it, the gain pooled over its measured records with its interval, and a label.\nReported numbers are listed and never pooled with measured ones. Answers come most\ntrusted first. Asking is free: no seed runs.\n\nLeave `method` out to get the counts of the whole evidence graph instead (`claims`,\n`questions`); the fields below other than `project` are then absent.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "description": "The method or change asked about, for example `mixup`. Omit it for the counts.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "description": "Words of the task, dataset or metric, for example `cifar10`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "baseline",
+            "in": "query",
+            "required": false,
+            "description": "Only comparisons against this baseline.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "description": "Only this metric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only this project.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alpha",
+            "in": "query",
+            "required": false,
+            "description": "1 minus the level of the pooled interval (0.001-0.5, default 0.05).",
+            "schema": {
+              "type": "number",
+              "default": 0.05,
+              "minimum": 0.001,
+              "maximum": 0.5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "project"
+                  ],
+                  "properties": {
+                    "project": {
+                      "type": "string",
+                      "description": "The project asked for; empty for all you can see."
+                    },
+                    "label": {
+                      "$ref": "#/components/schemas/EvidenceLabel"
+                    },
+                    "groups": {
+                      "type": "array",
+                      "description": "One per question, most trusted first.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "method",
+                          "baseline",
+                          "task",
+                          "metric",
+                          "label",
+                          "trust",
+                          "why",
+                          "measured",
+                          "pooled",
+                          "records",
+                          "conflict"
+                        ],
+                        "properties": {
+                          "method": {
+                            "type": "string"
+                          },
+                          "baseline": {
+                            "type": "string"
+                          },
+                          "task": {
+                            "type": "string"
+                          },
+                          "metric": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "$ref": "#/components/schemas/EvidenceLabel"
+                          },
+                          "trust": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "integer"
+                            },
+                            "description": "Records per trust level, for example `{\"re-run\": 2}`."
+                          },
+                          "why": {
+                            "type": "string",
+                            "description": "Why the group ranks where it does."
+                          },
+                          "measured": {
+                            "type": "integer",
+                            "description": "Records with a measured gain."
+                          },
+                          "pooled": {
+                            "type": [
+                              "object",
+                              "null"
+                            ],
+                            "description": "The gain pooled over the measured records; null when none was measured.",
+                            "required": [
+                              "k",
+                              "mu",
+                              "lo",
+                              "hi"
+                            ],
+                            "properties": {
+                              "k": {
+                                "type": "integer",
+                                "description": "Records pooled."
+                              },
+                              "mu": {
+                                "type": "number",
+                                "description": "Pooled gain; above 0 is better."
+                              },
+                              "se": {
+                                "type": "number"
+                              },
+                              "lo": {
+                                "type": "number",
+                                "description": "Lower end of the interval at level 1 - `alpha`."
+                              },
+                              "hi": {
+                                "type": "number"
+                              },
+                              "tau2": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "Variance between records; null for one."
+                              },
+                              "i2": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ],
+                                "description": "Share of the spread that is between records."
+                              },
+                              "pi": {
+                                "type": [
+                                  "array",
+                                  "null"
+                                ],
+                                "items": {
+                                  "type": "number"
+                                },
+                                "description": "Where a new study's gain would fall; null under 3 records."
+                              }
+                            }
+                          },
+                          "records": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Ids of its records."
+                          },
+                          "conflict": {
+                            "type": "boolean",
+                            "description": "True when measured records contradict each other."
+                          }
+                        }
+                      }
+                    },
+                    "records": {
+                      "type": "array",
+                      "description": "Every record behind the groups.",
+                      "items": {
+                        "$ref": "#/components/schemas/EvidenceRecord"
+                      }
+                    },
+                    "held": {
+                      "type": "integer",
+                      "description": "Matching records kept out until checked."
+                    },
+                    "suggest": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "Close names when nothing matched, else null.",
+                      "properties": {
+                        "methods": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "tasks": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The answer in words."
+                    },
+                    "claims": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "Records per trust level. Only without `method`."
+                    },
+                    "questions": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "Questions per label. Only without `method`."
+                    }
+                  }
+                },
+                "example": {
+                  "project": "",
+                  "label": "supported",
+                  "groups": [
+                    {
+                      "method": "mixup",
+                      "baseline": "baseline",
+                      "task": "resnet-aug",
+                      "metric": "acc",
+                      "label": "supported",
+                      "trust": {
+                        "re-run": 1
+                      },
+                      "why": "measured once",
+                      "measured": 1,
+                      "pooled": {
+                        "k": 1,
+                        "mu": 0.0178,
+                        "se": 0.0043,
+                        "lo": 0.0094,
+                        "hi": 0.0262,
+                        "tau2": null,
+                        "i2": null,
+                        "pi": null
+                      },
+                      "records": [
+                        "92662636cf900065"
+                      ],
+                      "conflict": false
+                    }
+                  ],
+                  "records": [
+                    {
+                      "schema": "runlab.evidence/v1",
+                      "id": "92662636cf900065",
+                      "method": "mixup",
+                      "baseline": "baseline",
+                      "task": "resnet-aug",
+                      "metric": "acc",
+                      "direction": "higher",
+                      "trust": "re-run",
+                      "outcome": "supports",
+                      "effect": {
+                        "gain": 0.0178,
+                        "ci": [
+                          0.0094,
+                          0.0262
+                        ],
+                        "se": 0.0043,
+                        "n": 10,
+                        "level": 0.95
+                      },
+                      "cost": {
+                        "gpu_h": null,
+                        "usd": null
+                      },
+                      "source": {
+                        "kind": "verdict",
+                        "project": "resnet-aug",
+                        "test": "paired_t",
+                        "verdict": "a_better"
+                      },
+                      "lineage": [
+                        "project:resnet-aug",
+                        "verdict:42"
+                      ],
+                      "held": false,
+                      "ts": 1764003600.0
+                    }
+                  ],
+                  "held": 0,
+                  "suggest": null,
+                  "text": "what is known about mixup: supported (1 record(s) in 1 question(s))"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/evidence/prior": {
+      "get": {
+        "operationId": "evidencePrior",
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Predict a new study's gain",
+        "description": "What the measured records say a new study of `method` should expect: the likely gain with\nits prediction interval, and how many paired seeds give a good chance that the study\nsupports it. Use it to choose `n_max` before `registerPlan`. With fewer than 3 records of\nthe question itself it borrows from the method's other comparisons and says so in `source`.\nIt predicts; it is not a verdict, and no verdict uses it.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "description": "The method or change to study. Required.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "description": "Words of the task, dataset or metric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "baseline",
+            "in": "query",
+            "required": false,
+            "description": "The baseline of the study.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "description": "The metric of the study.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only this project's records.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delta",
+            "in": "query",
+            "required": false,
+            "description": "The smallest gain worth having, in the records' unit (default 0).",
+            "schema": {
+              "type": "number",
+              "default": 0,
+              "minimum": -1000000,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "sd",
+            "in": "query",
+            "required": false,
+            "description": "The standard deviation across seeds of the paired difference, when you know it (above 0).",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1000000
+            }
+          },
+          {
+            "name": "alpha",
+            "in": "query",
+            "required": false,
+            "description": "1 minus the level of the prediction interval (0.001-0.5, default 0.05).",
+            "schema": {
+              "type": "number",
+              "default": 0.05,
+              "minimum": 0.001,
+              "maximum": 0.5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "project",
+                    "question",
+                    "k",
+                    "records",
+                    "source",
+                    "mu",
+                    "pi",
+                    "p_gain",
+                    "p_delta",
+                    "delta",
+                    "sd",
+                    "assurance",
+                    "seeds",
+                    "note",
+                    "text"
+                  ],
+                  "properties": {
+                    "project": {
+                      "type": "string"
+                    },
+                    "question": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "The question the prior is about; null when no record matches.",
+                      "properties": {
+                        "method": {
+                          "type": "string"
+                        },
+                        "baseline": {
+                          "type": "string"
+                        },
+                        "task": {
+                          "type": "string"
+                        },
+                        "metric": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "unit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Unit of the gains when the records state one."
+                    },
+                    "k": {
+                      "type": "integer",
+                      "description": "Measured records of the question itself."
+                    },
+                    "records": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Their ids."
+                    },
+                    "source": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "`records`, or the wider set it borrowed from."
+                    },
+                    "k_family": {
+                      "type": "integer",
+                      "description": "Comparisons it borrowed from."
+                    },
+                    "mu": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Expected gain of a new study; above 0 is better."
+                    },
+                    "pi": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "number"
+                      },
+                      "description": "Prediction interval of a new study's true gain."
+                    },
+                    "p_gain": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Chance that the gain is above 0."
+                    },
+                    "p_delta": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Chance that the gain is above `delta`."
+                    },
+                    "delta": {
+                      "type": "number"
+                    },
+                    "sd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Seed-to-seed standard deviation used."
+                    },
+                    "sd_source": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Where `sd` comes from."
+                    },
+                    "assurance": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "description": "Chance that the study supports the gain, by number of paired seeds."
+                    },
+                    "seeds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "Paired seeds that reach 80 % of the highest chance any number of seeds can give; null when unknown."
+                    },
+                    "seeds_assurance": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "The chance at `seeds`."
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "What to be careful about."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The prior in words."
+                    }
+                  }
+                },
+                "example": {
+                  "project": "",
+                  "question": {
+                    "method": "mixup",
+                    "baseline": "baseline",
+                    "task": "resnet-aug",
+                    "metric": "acc"
+                  },
+                  "unit": null,
+                  "k": 1,
+                  "records": [
+                    "92662636cf900065"
+                  ],
+                  "source": "records",
+                  "k_family": 0,
+                  "mu": 0.8,
+                  "pi": [
+                    0.3064,
+                    1.2989
+                  ],
+                  "p_gain": 0.9993,
+                  "p_delta": 0.9993,
+                  "delta": 0.0,
+                  "sd": 0.8067,
+                  "sd_source": "records",
+                  "assurance": {
+                    "3": 0.183,
+                    "5": 0.4028,
+                    "10": 0.7288,
+                    "20": 0.9094,
+                    "50": 0.9803
+                  },
+                  "seeds": 13,
+                  "seeds_assurance": 0.8163,
+                  "note": "one measured record: no between-study spread, so the prior is too narrow",
+                  "text": "prior for mixup vs baseline on resnet-aug (k=1): gain +0.8, 95% PI [+0.3064, +1.299]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/evidence/history": {
+      "get": {
+        "operationId": "evidenceHistory",
+        "tags": [
+          "evidence"
+        ],
+        "summary": "See how an answer changed",
+        "description": "Every logged answer to one evidence question, oldest first, and each time its label\nchanged. Read it before you quote an answer from last month.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "description": "The method or change asked about. Required.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "description": "Words of the task, dataset or metric, as in the question.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "baseline",
+            "in": "query",
+            "required": false,
+            "description": "The baseline, as in the question.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "description": "The metric, as in the question.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only answers to the question asked about this project.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "project",
+                    "answers",
+                    "flips",
+                    "text"
+                  ],
+                  "properties": {
+                    "project": {
+                      "type": "string"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "ts",
+                          "label",
+                          "records"
+                        ],
+                        "properties": {
+                          "ts": {
+                            "type": "number",
+                            "description": "Unix seconds."
+                          },
+                          "label": {
+                            "$ref": "#/components/schemas/EvidenceLabel"
+                          },
+                          "records": {
+                            "type": "integer",
+                            "description": "Records behind the answer."
+                          }
+                        }
+                      }
+                    },
+                    "flips": {
+                      "type": "array",
+                      "description": "Each change of the label.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "ts",
+                          "from",
+                          "to"
+                        ],
+                        "properties": {
+                          "ts": {
+                            "type": "number"
+                          },
+                          "from": {
+                            "$ref": "#/components/schemas/EvidenceLabel"
+                          },
+                          "to": {
+                            "$ref": "#/components/schemas/EvidenceLabel"
+                          }
+                        }
+                      }
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The history in words."
+                    }
+                  }
+                },
+                "example": {
+                  "project": "",
+                  "answers": [
+                    {
+                      "ts": 1764003700.0,
+                      "label": "inconclusive",
+                      "records": 1
+                    },
+                    {
+                      "ts": 1764090100.0,
+                      "label": "supported",
+                      "records": 2
+                    }
+                  ],
+                  "flips": [
+                    {
+                      "ts": 1764090100.0,
+                      "from": "inconclusive",
+                      "to": "supported"
+                    }
+                  ],
+                  "text": "evidence history: mixup: asked 2 times, the answer changed 1 time"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/evidence/next": {
+      "get": {
+        "operationId": "evidenceNext",
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Find the re-run most worth its cost",
+        "description": "Which questions a few more paired seeds would most likely settle or contradict, weighted\nby how often you ask them and divided by their GPU-hours. `rows` are the ones with a known\ncost, best first; `unpriced` are the ones no record gives a cost for (send `gpu_h` to price\nthem). Nothing runs.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "description": "Only questions about this method. Omit it to rank them all.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "on",
+            "in": "query",
+            "required": false,
+            "description": "Words of the task, dataset or metric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "baseline",
+            "in": "query",
+            "required": false,
+            "description": "Only comparisons against this baseline.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "description": "Only this metric.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only this project.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "seeds",
+            "in": "query",
+            "required": false,
+            "description": "Paired seeds of the re-run (2-1000, default 5).",
+            "schema": {
+              "type": "integer",
+              "default": 5,
+              "minimum": 2,
+              "maximum": 1000
+            }
+          },
+          {
+            "name": "gpu_h",
+            "in": "query",
+            "required": false,
+            "description": "GPU-hours per paired seed to assume where no record says (above 0).",
+            "schema": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 1000000
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most this many questions (1-100, default 10).",
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "alpha",
+            "in": "query",
+            "required": false,
+            "description": "1 minus the level of the pooled interval (0.001-0.5, default 0.05).",
+            "schema": {
+              "type": "number",
+              "default": 0.05,
+              "minimum": 0.001,
+              "maximum": 0.5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "project",
+                    "rows",
+                    "unpriced",
+                    "questions",
+                    "seeds",
+                    "text"
+                  ],
+                  "properties": {
+                    "project": {
+                      "type": "string"
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EvidenceNextRow"
+                      }
+                    },
+                    "unpriced": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/EvidenceNextRow"
+                      }
+                    },
+                    "questions": {
+                      "type": "integer",
+                      "description": "Questions looked at."
+                    },
+                    "skipped": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "Questions left out, by reason."
+                    },
+                    "seeds": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "The ranking in words."
+                    }
+                  }
+                },
+                "example": {
+                  "project": "",
+                  "rows": [
+                    {
+                      "method": "mixup",
+                      "baseline": "baseline",
+                      "task": "resnet-aug",
+                      "metric": "acc",
+                      "label": "inconclusive",
+                      "measured": 2,
+                      "chance": 0.31,
+                      "seeds": 5,
+                      "asked": 3,
+                      "gpu_h": 10.0,
+                      "score": 0.124
+                    }
+                  ],
+                  "unpriced": [],
+                  "questions": 4,
+                  "skipped": {},
+                  "seeds": 5,
+                  "text": "next re-run (5 paired seeds): 4 question(s), 1 with a known cost, 0 without"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/research/evidence/records/{record}": {
+      "get": {
+        "operationId": "getEvidenceRecord",
+        "tags": [
+          "evidence"
+        ],
+        "summary": "Get one evidence record",
+        "description": "One record in the open `runlab.evidence/v1` format: the effect with its interval, how far\nit is trusted, its cost and what it rests on. A retracted record is still returned, with\n`retracted` saying when and why.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "description": "The record's id, or the first characters of it when they are unique.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only look in this project.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceRecord"
+                },
+                "example": {
+                  "schema": "runlab.evidence/v1",
+                  "id": "92662636cf900065",
+                  "method": "mixup",
+                  "baseline": "baseline",
+                  "task": "resnet-aug",
+                  "metric": "acc",
+                  "direction": "higher",
+                  "trust": "re-run",
+                  "outcome": "supports",
+                  "effect": {
+                    "gain": 0.0178,
+                    "ci": [
+                      0.0094,
+                      0.0262
+                    ],
+                    "se": 0.0043,
+                    "n": 10,
+                    "level": 0.95
+                  },
+                  "cost": {
+                    "gpu_h": null,
+                    "usd": null
+                  },
+                  "source": {
+                    "kind": "verdict",
+                    "project": "resnet-aug",
+                    "test": "paired_t",
+                    "verdict": "a_better"
+                  },
+                  "lineage": [
+                    "project:resnet-aug",
+                    "verdict:42"
+                  ],
+                  "held": false,
+                  "ts": 1764003600.0
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such id.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4689,6 +5850,234 @@
           "refused"
         ],
         "description": "`a_better` / `b_better`: Holm-adjusted p < alpha and the difference favours that run\n(direction from `better`). `no_detectable_difference`: no significant row; not evidence\nthat the runs are equal. `mixed`: significant rows favour different runs.\n`insufficient`: nothing could be tested. `refused`: a judge below the agreement floor\nscored a tested row.\n"
+      },
+      "EvidenceLabel": {
+        "type": "string",
+        "enum": [
+          "unknown",
+          "reported_only",
+          "reanalysed_only",
+          "inconclusive",
+          "supported",
+          "refuted",
+          "mixed"
+        ],
+        "description": "What the measured records say together. `supported`: the pooled interval is above 0.\n`refuted`: it is below 0, or the measured records reject the gain that was claimed.\n`mixed`: measured records contradict each other. `inconclusive`: measured, and the\ninterval holds 0. `reanalysed_only`: nobody re-ran it, but the authors' own logs were\nre-analysed. `reported_only`: nobody re-ran it. `unknown`: no record.\n"
+      },
+      "EvidenceTrust": {
+        "type": "string",
+        "enum": [
+          "reported",
+          "re-analysed",
+          "re-run",
+          "replicated"
+        ],
+        "description": "`reported`: a paper or board says so. `re-analysed`: computed again from the authors'\nown logs. `re-run`: measured from seeds once. `replicated`: measured again on fresh\nseeds and the result held.\n"
+      },
+      "EvidenceRecord": {
+        "type": "object",
+        "description": "One measured or reported effect of a method against a baseline on a task.",
+        "required": [
+          "schema",
+          "id",
+          "method",
+          "baseline",
+          "task",
+          "metric",
+          "direction",
+          "trust",
+          "outcome",
+          "effect",
+          "cost",
+          "source",
+          "lineage",
+          "held",
+          "ts"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "runlab.evidence/v1"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Use with getEvidenceRecord."
+          },
+          "method": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string",
+            "description": "The task or dataset; the project for a verdict of yours."
+          },
+          "metric": {
+            "type": "string"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "higher",
+              "lower"
+            ],
+            "description": "Which way the metric is better."
+          },
+          "trust": {
+            "$ref": "#/components/schemas/EvidenceTrust"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "supports",
+              "refutes",
+              "inconclusive",
+              "claimed"
+            ]
+          },
+          "effect": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The gain, signed so that above 0 is better whatever the metric's direction.",
+            "properties": {
+              "gain": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "ci": {
+                "$ref": "#/components/schemas/CI"
+              },
+              "se": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Standard error of the gain."
+              },
+              "n": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Seeds or items behind it."
+              },
+              "level": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Level of `ci` (0.95 is a 95 % interval)."
+              }
+            }
+          },
+          "cost": {
+            "type": "object",
+            "description": "What measuring it took; null where the record does not say.",
+            "properties": {
+              "gpu_h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "usd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          },
+          "source": {
+            "type": "object",
+            "description": "Where it comes from (`kind`, `ref` and what that kind records)."
+          },
+          "lineage": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The project and verdicts or runs it rests on."
+          },
+          "held": {
+            "type": "boolean",
+            "description": "True when it is kept out of answers until checked."
+          },
+          "ts": {
+            "type": "number",
+            "description": "Unix seconds."
+          }
+        }
+      },
+      "EvidenceNextRow": {
+        "type": "object",
+        "description": "One question worth a re-run.",
+        "required": [
+          "method",
+          "baseline",
+          "task",
+          "metric",
+          "label",
+          "measured",
+          "chance",
+          "seeds",
+          "asked",
+          "gpu_h"
+        ],
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "baseline": {
+            "type": "string"
+          },
+          "task": {
+            "type": "string"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/components/schemas/EvidenceLabel"
+          },
+          "measured": {
+            "type": "integer",
+            "description": "Measured records so far."
+          },
+          "chance": {
+            "type": "number",
+            "description": "Chance that the re-run settles the question or contradicts its answer."
+          },
+          "seeds": {
+            "type": "integer",
+            "description": "Paired seeds of the re-run."
+          },
+          "asked": {
+            "type": "number",
+            "description": "Times the question was asked in the last 90 days; a query that matches several questions is shared among them."
+          },
+          "gpu_h": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "GPU-hours of the whole re-run; null when unknown."
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "What the list is ordered by."
+          }
+        }
       },
       "Study": {
         "type": "object",
