@@ -2719,10 +2719,11 @@
           {
             "name": "method",
             "in": "query",
-            "required": false,
+            "required": true,
             "description": "The method or change to study. Required.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           },
           {
@@ -3030,10 +3031,11 @@
           {
             "name": "method",
             "in": "query",
-            "required": false,
+            "required": true,
             "description": "The method or change asked about. Required.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           },
           {
