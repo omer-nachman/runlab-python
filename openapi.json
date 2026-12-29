@@ -432,6 +432,20 @@
                   "amend": {
                     "type": "string",
                     "description": "Why the plan changes; required to replace an existing plan."
+                  },
+                  "test": {
+                    "type": "string",
+                    "enum": [
+                      "t",
+                      "auto",
+                      "calibrated"
+                    ],
+                    "description": "The test `compareArms` will use. `t`: the paired t. `calibrated`: a t calibrated on the shape of earlier pairs, for skewed metrics; needs `history` or earlier pairs in the project. `auto`: `calibrated` when those pairs are skewed, else `t`. Left out, the plan uses `calibrated` when at least 5 earlier pairs of the project that share no arm are skewed, else `t`; the plan in the response says which."
+                  },
+                  "history": {
+                    "type": "string",
+                    "pattern": "^[^,:]+:[^,:]+(,[^,:]+:[^,:]+)*$",
+                    "description": "Earlier pairs to learn the shape from, as `A:B,C:D` (treatment:baseline, comma-separated). Left out, the project's own earlier pairs on this metric."
                   }
                 },
                 "required": [
