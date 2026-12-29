@@ -254,6 +254,13 @@
                         }
                       }
                     },
+                    "warnings": {
+                      "type": "array",
+                      "description": "Only when there is one, e.g. an option this operation does not know.",
+                      "items": {
+                        "$ref": "#/components/schemas/Warning"
+                      }
+                    },
                     "text": {
                       "type": "string",
                       "description": "The plan in words."
@@ -1369,6 +1376,13 @@
                         "type": "string"
                       },
                       "description": "The judge-gate lines that refused."
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "description": "Only when there is one, e.g. an option this operation does not know.",
+                      "items": {
+                        "$ref": "#/components/schemas/Warning"
+                      }
                     },
                     "text": {
                       "type": "string",
@@ -5805,7 +5819,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "description": "A short code, e.g. `peeking`, `outlier`, `metric_shopping`."
+            "description": "A short code, e.g. `peeking`, `outlier`, `metric_shopping`, `unknown_option`."
           },
           "message": {
             "type": "string",
