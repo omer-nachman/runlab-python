@@ -38,7 +38,10 @@ with no RunLab account or sign-in: `runlab format wandb://ENTITY/PROJECT --proje
 acc -o P.jsonl`.
 
 Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab-client mcp` serves these calls
-as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK.
+as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK. `runlab-client
+guide` prints the agent guide of the installed version, and `runlab-client check-claims`
+(claims.py) is a Stop hook that asks for a test, or for the word "untested", before an agent
+finishes with a claimed gain.
 
 Standard library only, Python 3.10+. Each method is one operation of openapi.json
 (`import_from`: one `import_runs` call per 10,000 rows). Errors raise RunLabError with the
@@ -77,7 +80,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 __all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.23"
+__version__ = "0.4.24"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -368,6 +371,25 @@ class RunLab:
         comparisons (false discovery rate `q`, Benjamini-Hochberg)."""
         return self.request("GET", "/research/report", params={
             "project": project, "arm": arm or None, "metric": metric or None, "q": q})
+
+    def sanity(self, log: str, *, metric: str | None = None, classes: int | None = None,
+               val_metric: str | None = None, train_metric: str | None = None,
+               shuffled_log: str | None = None, baseline: float | None = None,
+               code: str | None = None, overfit: bool | None = None,
+               surface: str | None = None) -> dict[str, Any]:
+        """Check one short run before you pay for its seeds: `ok`, and in `checks` one `pass`,
+        `warn` or `fail` each (a flat or diverging loss, a wrong first loss, leakage, a silent
+        bug in `code`). `log`: the run's printed output, e.g. "step 10 loss 0.52 val_acc 0.81".
+        `shuffled_log`: the same run with its labels shuffled. `baseline`: the trivial
+        predictor's `val_metric`. `overfit`: the run trained on one small batch."""
+        body: dict[str, Any] = {"log": log}
+        for k, v in (("metric", metric), ("classes", classes), ("val_metric", val_metric),
+                     ("train_metric", train_metric), ("shuffled_log", shuffled_log),
+                     ("baseline", baseline), ("code", code), ("overfit", overfit),
+                     ("surface", surface)):
+            if v is not None:
+                body[k] = v
+        return self.request("POST", "/research/sanity", body, retry=True)
 
     # -------------------------------------------------------------- evidence
 
@@ -1163,7 +1185,7 @@ def _cmd_mcp(args: Any) -> int:
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     """`runlab login | whoami | logout | demo | link | unlink | worker | import | format | verdict |
-    mcp`
+    mcp | guide | check-claims`
     (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
@@ -1254,8 +1276,13 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                     "logged in to)")
     mc.add_argument("--read-only", action="store_true", help="serve only the tools that read: "
                     "no plans, results, verdicts or studies are added")
-    from . import openformat, trackers, verdict
+    sub.add_parser("guide", help="print the guide for coding agents that ships with this version",
+                   description="How a coding agent uses RunLab: sign-in, the loop from plan to "
+                   "report, and the rules. The text of AGENTS.md for the installed version; "
+                   "offline, no sign-in.")
+    from . import claims, openformat, trackers, verdict
 
+    claims.add_parser(sub)
     verdict.add_parser(sub)
     trackers.add_parser(sub)
     openformat.add_parser(sub)
@@ -1268,6 +1295,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         return openformat.run(args)
     if args.command == "mcp":
         return _cmd_mcp(args)
+    if args.command == "guide":
+        print((Path(__file__).parent / "AGENTS.md").read_text(encoding="utf-8"), end="")
+        return 0
+    if args.command == "check-claims":
+        return claims.run()
     if args.command != "worker":
         return {"login": _cmd_login, "whoami": _cmd_whoami, "logout": _cmd_logout,
                 "demo": _cmd_demo, "link": _cmd_link, "unlink": _cmd_link}[args.command](args)

@@ -4,6 +4,25 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.24 (2026-12-28)
+
+### Added
+- A plugin for Claude Code and Codex: `runlab@runlab` in the marketplace
+  `omer-nachman/runlab-python` adds the MCP tools and a short skill, started with uv.
+- `runlab-client mcp`: five more tools. `sanity` checks one short run's log, `evidence` says what
+  past studies found, and `file_request`, `start_request` and `request_status` run a comparison
+  under a dollar cap. `start_request` needs the approved cap repeated.
+- `compare` and `compare_evals` return `safe_claim` (the sentence the data supports),
+  `do_not_claim` and `next_step`, in the API and the MCP tools.
+- `sanity(log)`: check one short run before you pay for its seeds (`POST /research/sanity`).
+- `runlab-client guide` prints AGENTS.md, which now ships in the package.
+- `runlab-client check-claims`: a Stop hook that asks a coding agent once to test a claimed gain
+  or say it is untested. Off unless you install the plugin `runlab-check@runlab`.
+
+### Changed
+- AGENTS.md follows the MCP tools: it signs in with the `login` tool where there is one, and
+  plans with the default `stopping="msprt"` instead of `"fixed"`.
+
 ## 0.4.23 (2026-12-25)
 
 ### Added

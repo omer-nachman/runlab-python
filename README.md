@@ -69,7 +69,7 @@ your training environment; one sign-in serves both.
 - **Stop early under a budget** → [Sequential studies](#studies-stop-early-as-seeds-run) (`runlab worker`)
 - **Price a comparison before spending & verify the result** → [Research requests](#research-requests-a-price-first-an-answer-you-can-check) (`rl.ask(...)`)
 - **Gate pull requests** → [PR checks](#pull-request-check-runlab-verdict) (`runlab-action` or GitHub App)
-- **With Claude Code, Cursor, or Codex** → [Coding agents & MCP](#coding-agents--mcp) (`runlab-client mcp`)
+- **With Claude Code, Cursor, or Codex** → [Coding agents & MCP](#coding-agents--mcp) (a plugin, or `runlab-client mcp`)
 
 ## Quickstart
 
@@ -495,11 +495,33 @@ file, RunLab, or GitHub error.
 ## Coding agents & MCP
 
 - [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md) — short rules for
-  Claude Code, Codex, and other coding agents.
+  Claude Code, Codex, and other coding agents (offline: `runlab-client guide`).
 - [llms.txt](https://github.com/omer-nachman/runlab-python/blob/main/llms.txt) — compact repo index
   for LLM tools.
 
-Give an agent RunLab's verdict tools directly over [MCP](https://modelcontextprotocol.io) (stdio):
+**Plugin for Claude Code and Codex.** Two commands add RunLab's tools and a short skill that has
+the agent test a change before it calls it a gain. It needs [uv](https://docs.astral.sh/uv/), which
+fetches `runlab-client` on first use. The first time, the agent shows you a sign-in link and a code.
+
+```bash
+# Claude Code
+claude plugin marketplace add omer-nachman/runlab-python
+claude plugin install runlab@runlab
+
+# Codex
+codex plugin marketplace add omer-nachman/runlab-python
+codex plugin add runlab@runlab
+```
+
+Then ask as usual: "did mixup help accuracy?"
+
+A second, optional plugin, `runlab-check@runlab` (installed the same way), looks at the agent's
+closing message. If it says a metric improved and quotes no verdict, the agent is asked once to
+test the change or say it is untested. The check reads the words only, on your machine, so it can
+miss a claim. In Codex, approve the hook with `/hooks` first.
+
+**Any other agent, or without uv.** Register the same tools over
+[MCP](https://modelcontextprotocol.io) (stdio):
 
 ```bash
 pip install -U 'runlab-client[mcp]'          # adds the official MCP Python SDK
@@ -510,7 +532,7 @@ claude mcp add runlab -- runlab-client mcp   # Claude Code; other clients: same 
 Other MCP clients (Codex, Cursor, VS Code, …) take the same command, `runlab-client mcp` (identical
 to `runlab mcp`, and safer in MCP configs where `PATH` varies). Each tool makes one API call with
 your sign-in (saved key or `RUNLAB_TOKEN` / `RUNLAB_URL`) and returns compact JSON (at most 60,000
-characters). Pass `--read-only` to expose only the five read tools and `login`. `runlab-client mcp`
+characters). Pass `--read-only` to expose only the eight read tools and `login`. `runlab-client mcp`
 runs no training commands itself — the agent (or you) runs the seeds or the `worker` command it
 returns; `import_from` only reads runs you already logged, with your own tracker sign-in.
 
@@ -521,19 +543,25 @@ returns; `import_from` only reads runs you already logged, with your own tracker
 | `get_verdict` | read | One verdict in full, with each seed's value per arm. |
 | `report` | read | Which verdicts a write-up may quote after multiple-testing adjustment. |
 | `study_status` | read | One study's state, or the newest studies. |
+| `sanity` | read | Checks one short run's log before you pay for its seeds: a flat or diverging loss, a wrong first loss, leakage. |
+| `evidence` | read | What past studies say about a method, the gain and seeds to plan with, or which re-run is worth most. |
+| `request_status` | read | One research request's state, or the newest requests. |
 | `login` | sign-in | Sign this machine in: returns a link and a code for you to approve in a browser; the next call saves the key (never shown to the agent). |
 | `plan_study` | write | Pre-register a comparison before any seed runs (`scale`, `rope`, `margin_pct`, `stopping`). |
 | `record_results` | write | Store `RESULT:` lines (a training log works); repeats are skipped. |
 | `import_runs` | write | Store a run table already in hand (one object per run: arm, seed, metrics, params); repeats are skipped. |
 | `import_from` | write | Read runs already logged in W&B, MLflow or a CSV file on this machine and store them (as `runlab import`). |
-| `compare` | write | Verdict on the recorded seeds (`margin`, `margin_pct`); counts as a look. |
-| `compare_evals` | write | Two eval runs (benchmark or LLM-judged answers) compared item by item, sent inline; verdict is recorded. |
+| `compare` | write | Verdict on the recorded seeds (`margin`, `margin_pct`); counts as a look. Also returns `safe_claim` (the sentence the data supports), `do_not_claim` and `next_step`. |
+| `compare_evals` | write | Two eval runs (benchmark or LLM-judged answers) compared item by item, sent inline; verdict is recorded, with the same three fields. |
 | `start_worker_study` | write | Start a local worker study and return the `runlab-client worker` command to run. |
+| `file_request` | write | Quote a comparison under a dollar cap: its cost and its chance of a decision. Runs nothing. |
+| `start_request` | write | Start a quoted request once you have approved its cap; for a study on your machine, returns the command to run. |
 
 The prompt `did_it_help` (arguments `change`, `baseline`, `metric`, `project`, all optional)
 walks the agent through the whole test: sign-in, runs already logged, a plan before any seed,
 equal-budget seeds, the verdict, and what a write-up may quote. In Claude Code:
-`/mcp__runlab__did_it_help mixup baseline acc`, or with no arguments to let the agent ask.
+`/mcp__runlab__did_it_help mixup baseline acc`, or with no arguments to let the agent ask. The
+plugin's skill covers the same steps, and the agent picks it up from your question.
 
 ## Reference
 
@@ -554,6 +582,8 @@ All commands run as `runlab`, `runlab-client`, or `python -m runlab_client`.
 | `runlab link [owner/name] [--project P]... [--replace]` | Link a repository to your projects for the GitHub App's check; with none, list your links. |
 | `runlab unlink owner/name` | Remove your link of a repository. |
 | `runlab-client mcp [--url URL] [--read-only]` | Serve RunLab's verdict tools over MCP (stdio); needs `runlab-client[mcp]`. |
+| `runlab-client guide` | Print the guide for coding agents (this version's AGENTS.md), offline. |
+| `runlab-client check-claims` | Stop hook for Claude Code and Codex: asks the agent once to test a claimed gain or say it is untested; offline. |
 | `runlab --version` | Print the installed version. |
 
 ### Python client
@@ -572,8 +602,9 @@ calls any operation directly).
 | `record(project, results)` | `stored`, `already` (string or list of `RESULT:` lines) |
 | `import_from(source, project, metrics, *, arm=None, tracking_uri="", include_unfinished=False)` | Reads W&B, MLflow, or CSV here and sends the runs: `runs`, `added`, `skipped`, `unfinished`, `next` |
 | `import_runs(project, rows, metrics, *, experiment="experiment", seed="seed", source=None)` | Stores a run table you already hold (up to 10,000 rows / 2 MiB a call): `added`, `skipped`, `diverged` |
-| `compare(project, a, b, metric, **options)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `p_better`, `bayes`, `text` (options: `better`, `alpha`, `margin`, `margin_pct`) |
-| `compare_evals(project, a, b, **options)` | Item-level paired eval verdict (`a`, `b`: lists of item dicts or platform records): `verdict`, `rows`, `text` (options: `source` = `items`/`braintrust`/`langfuse`/`langsmith`, `better`, `alpha`, `metrics`, `over`) |
+| `sanity(log, *, metric=None, classes=None, val_metric=None, train_metric=None, shuffled_log=None, baseline=None, code=None, overfit=None)` | Checks one short run's printed log: `ok`, and `checks` with a `pass`, `warn` or `fail` each |
+| `compare(project, a, b, metric, **options)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `p_better`, `bayes`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `better`, `alpha`, `margin`, `margin_pct`) |
+| `compare_evals(project, a, b, **options)` | Item-level paired eval verdict (`a`, `b`: lists of item dicts or platform records): `verdict`, `rows`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `source` = `items`/`braintrust`/`langfuse`/`langsmith`, `better`, `alpha`, `metrics`, `over`) |
 | `report(project, *, arm="", metric="", q=0.05)` | `claims`, counts per status, `text` |
 | `verdicts(project="", limit=50, recheck=False)` | `verdicts`, `stale`, and `recheck` when requested |
 | `verdict(id)` | Full verdict: `seeds`, `check`, `now` |
@@ -610,7 +641,7 @@ request id, `413` body too large (`record` / `compare_evals`: 4 MiB, `import_run
 calls: 64 KiB — split larger batches across calls).
 
 Reads and idempotent writes (`plan`, `record`/`result`, `import_runs`/`import_from`, `compare`,
-`compare_evals`, `work`, `link`, `verify_deliverable`) retry up to 3 times on connection errors
+`compare_evals`, `sanity`, `work`, `link`, `verify_deliverable`) retry up to 3 times on connection errors
 and 429/502/503/504, respecting `Retry-After` (up to 60 s) or backing off 0.5, 1, and 2 s.
 `unlink`, `start_study`, `start_worker_study`, `file_request`, `register_request` and
 `start_request` are never retried.

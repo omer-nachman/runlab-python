@@ -33,6 +33,7 @@ from pydantic import Field
 from . import RunLab, RunLabError, __version__, config_dir, login, saved_login
 
 SURFACE = "mcp-client"           # how RunLab counts the verdicts asked for here
+MAX_GROUPS = 10                  # most past answers one evidence call hands to the agent
 MAX_CHARS = 60_000               # longest answer handed to the agent
 FIRST_MARK = "mcp-first-verdict"   # in config_dir(): this machine already had a first verdict
 LINK_WAIT_S = 60                 # longest wait for RunLab to hand out a sign-in link
@@ -41,7 +42,10 @@ GUIDE_READ = (
     "RunLab says whether a change (arm a) beat its baseline (arm b) on a metric, from the "
     "seeds recorded for both. Read past verdicts with research_verdicts and get_verdict, "
     "running or finished seed studies with study_status, and before you write results up, "
-    "report: which verdicts may be quoted and which not, and why. whoami checks the "
+    "report: which verdicts may be quoted and which not, and why. A verdict's safe_claim is "
+    "the sentence to write, do_not_claim what it does not support, next_step what to do now. "
+    "evidence says what past studies found: look before you plan one. sanity checks one "
+    "short run's log before you pay for its seeds. whoami checks the "
     "sign-in; when a tool says this machine is not signed in, call login and show the user "
     "the lines it returns (a link and a code to approve), then call login again. Answers "
     "are compact JSON.")
@@ -50,12 +54,14 @@ GUIDE_WRITE = (
     "or import_runs, and compare judges them at once. To test a change yourself: plan_study "
     "before any seed runs (it fixes n_max and the "
     "stopping rule), run the seeds, send their `RESULT: <arm> <metric>=<value> seed=<n>` "
-    "lines with record_results, then compare. Claim an improvement only when the verdict is "
-    "neither refused nor insufficient; insufficient asks for more seeds. To hand the seeds "
+    "lines with record_results, then compare. Write its safe_claim, never its do_not_claim, "
+    "and do its next_step. To hand the seeds "
     "to this machine instead, start_worker_study returns the `runlab-client worker` command "
     "to run, which stops itself once the test decides or the dollar cap would be passed. "
     "For two eval runs scored item by item (benchmarks, LLM-judged answers), compare_evals "
-    "pairs the items and tests them in one call.")
+    "pairs the items and tests them in one call. To have RunLab plan and price a whole study "
+    "under a dollar cap, file_request; show the user the quote, and call start_request only "
+    "once they approve the cap.")
 
 Project = Annotated[str, Field(min_length=1, max_length=200, description="Research project")]
 AnyProject = Annotated[str, Field(max_length=200,
@@ -137,6 +143,7 @@ class Tools:
         self.started = time.monotonic() if started is None else started
         self.timed = False
         self.signin: SignIn | None = None
+        self.cmds: dict[str, str] = {}     # request id -> the command filed with it here
         self.lock = threading.Lock()       # one sign-in at a time
 
     # ---------------------------------------------------------------- read
@@ -176,6 +183,71 @@ class Tools:
         if study_id:
             return self.rl.study(study_id)
         return {"studies": self.rl.studies(project, limit)}
+
+    def sanity(self, log: Annotated[str, Field(min_length=1, max_length=1_000_000, description=(
+            "One short run's printed output, a metric per line or step: 'step 10 loss 0.52 "
+            "val_acc 0.81' or JSON lines"))],
+               metric: Annotated[str, Field(max_length=200, description=(
+                   "The training loss that must fall"))] = "loss",
+               classes: Annotated[int, Field(ge=0, description=(
+                   "Classes, to check the first loss against ln(classes) (0: skip)"))] = 0,
+               val_metric: Annotated[str, Field(max_length=200, description=(
+                   "The held-out metric, e.g. val_acc"))] = "",
+               train_metric: Annotated[str, Field(max_length=200)] = "",
+               shuffled_log: Annotated[str, Field(max_length=1_000_000, description=(
+                   "The same run with its labels shuffled: learning them too means leakage"
+               ))] = "",
+               baseline: Annotated[float | None, Field(description=(
+                   "The trivial predictor's val_metric (majority class, mean)"))] = None,
+               code: Annotated[str, Field(max_length=200_000, description=(
+                   "The training code, scanned for leakage and silent PyTorch bugs"))] = "",
+               overfit: Annotated[bool, Field(description=(
+                   "The run trained on one small batch: its loss must reach near zero"))] = False,
+               ) -> dict[str, Any]:
+        """Check one short training run before you pay for its seeds: ok, and one check each
+        for a flat or diverging loss, a wrong first loss, leakage and silent bugs (pass, warn
+        or fail, with why). ok false: fix the run first. Runs and stores no code."""
+        return self.rl.sanity(log, metric=metric, classes=classes, val_metric=val_metric,
+                              train_metric=train_metric, shuffled_log=shuffled_log,
+                              baseline=baseline, code=code, overfit=overfit, surface=SURFACE)
+
+    def evidence(self, method: Annotated[str, Field(max_length=200, description=(
+            "The change asked about, e.g. label smoothing (prior and history need one)"))] = "",
+                 on: Annotated[str, Field(max_length=200, description=(
+                     "A task or dataset, e.g. cifar10"))] = "",
+                 view: Annotated[Literal["answers", "prior", "next", "history"], Field(
+                     description="answers: what past studies found; prior: the gain a new study "
+                     "should expect and the seeds it needs; next: the open questions most worth "
+                     "a study; history: how the answer changed")] = "answers",
+                 baseline: Annotated[str, Field(max_length=200)] = "",
+                 metric: Annotated[str, Field(max_length=200)] = "",
+                 project: AnyProject = "") -> dict[str, Any]:
+        """What the studies recorded so far say about a method, before you plan another: a
+        replicated answer may make yours unnecessary, a reported_only one says why to run it.
+        next and history rank and replay the same evidence."""
+        if view in ("prior", "history") and not method.strip():
+            raise ValueError(f"view={view} needs a method")
+        kw = {"baseline": baseline, "metric": metric, "project": project}
+        if view == "prior":
+            return self.rl.evidence_prior(method, on, **kw)
+        if view == "next":
+            return self.rl.evidence_next(method, on, **kw)
+        if view == "history":
+            return self.rl.evidence_history(method, on, **kw)
+        d = self.rl.evidence(method, on, **kw)
+        groups = d.get("groups")
+        if isinstance(groups, list) and len(groups) > MAX_GROUPS:
+            d = {**d, "groups": groups[:MAX_GROUPS], "more_groups": len(groups) - MAX_GROUPS}
+        return d
+
+    def request_status(self, request_id: Annotated[str, Field(
+            max_length=64, description="A request id (empty: list the newest)")] = "",
+                       project: AnyProject = "", limit: Limit = 20) -> dict[str, Any]:
+        """One research request (state, quote, plan, study, decision), or the newest when no
+        id is given."""
+        if request_id:
+            return self.rl.research_request(request_id)
+        return {"requests": self.rl.research_requests(project, limit)}
 
     # ------------------------------------------------------------- sign-in
     def login(self, wait: Annotated[int, Field(ge=0, le=60, description=(
@@ -315,9 +387,9 @@ class Tools:
                 )] = None) -> dict[str, Any]:
         """Did change a beat baseline b on metric? RunLab's verdict on the recorded seeds:
         a_better, b_better, no_detectable_difference, equivalent, non_inferior, insufficient
-        (record more seeds) or refused (a gate or the plan says no, and why), with p, CI,
-        minimum detectable effect and the verdict in words. Each call is recorded and counts
-        as a look at the data."""
+        (record more seeds) or refused (a gate or the plan says no, and why), with p, CI and
+        minimum detectable effect. Write its safe_claim, never its do_not_claim, and do its
+        next_step. Each call is recorded and counts as a look at the data."""
         opts: dict[str, Any] = {"better": better, "alpha": alpha, "surface": SURFACE}
         if margin is not None:
             opts["margin"] = margin
@@ -344,8 +416,9 @@ class Tools:
         tests each (task, metric): McNemar's exact test on 0/1 scores, else a paired t-test,
         Holm-adjusted across rows. verdict: a_better, b_better, mixed, no_detectable_difference,
         insufficient (fewer than 2 shared items) or refused (an LLM judge's agreement with human
-        labels is below the floor), with each row's numbers and the verdict in words. Each
-        call is recorded. over=formats asks whether it holds over new prompt formats (fmt)."""
+        labels is below the floor), with each row's numbers, and safe_claim, do_not_claim and
+        next_step as compare gives. Each call is recorded. over=formats asks whether it holds
+        over new prompt formats (fmt)."""
         opts: dict[str, Any] = {"source": source, "better": better, "alpha": alpha,
                                 "over": over, "surface": SURFACE}
         if metrics:
@@ -371,12 +444,90 @@ class Tools:
                 + shlex.quote(cmd or "<your training command, with {arm} and {seed}>"))
         return {**st, "run": line}
 
+    def file_request(self, project: Project, change: ArmName, baseline: ArmName,
+                     metric: ArmName, max_usd: Usd, hours_per_run: Annotated[float, Field(
+                         gt=0, le=10_000, description="Hours one seed of one arm takes")],
+                     command: Annotated[str, Field(max_length=200, description=(
+                         "On RunLab's machines: the name of a training command it has"))] = "",
+                     cmd: Annotated[str, Field(max_length=2000, description=(
+                         "On this machine: the training command, with {arm} and {seed}"))] = "",
+                     usd_per_hour: Annotated[float | None, Field(ge=0, le=10_000, description=(
+                         "With cmd: what an hour of this machine costs"))] = None,
+                     effect: Annotated[float | None, Field(description=(
+                         "The smallest gain worth finding, in the metric's unit"))] = None,
+                     sd: Annotated[float | None, Field(ge=0, description=(
+                         "The metric's seed-to-seed spread, if known"))] = None,
+                     hypothesis: Annotated[str, Field(max_length=2000)] = "") -> dict[str, Any]:
+        """Price a whole study before it runs: the seeds max_usd buys, the expected cost and
+        the chance of an answer. Runs nothing and spends nothing. Show the user `quote` and
+        max_usd, and call start_request only once they say yes."""
+        r = self.rl.file_request(project, change, baseline, metric, max_usd, hours_per_run,
+                                 command=command or None, cmd=cmd or None,
+                                 usd_per_hour=usd_per_hour, effect=effect, sd=sd,
+                                 hypothesis=hypothesis or None)
+        self.cmds[str(r.get("id"))] = cmd
+        return {**r, "ask_user": ask_user(r)}
 
-READ = ("whoami", "research_verdicts", "get_verdict", "report", "study_status")
+    def start_request(self, request_id: Annotated[str, Field(min_length=1, max_length=64)],
+                      approved_usd: Annotated[float, Field(gt=0, le=100_000, description=(
+                          "The dollar cap the user approved for this request; ask them, never "
+                          "fill it in yourself. It must equal the request's max_usd"))],
+                      anyway: Annotated[bool, Field(description=(
+                          "Run it though the quote says an answer is unlikely (the user's "
+                          "choice)"))] = False) -> dict[str, Any]:
+        """Register a quoted request's plan and start its study, after the user approved its
+        cap. A request filed with `cmd` runs on this machine: run the `run` command it
+        returns. Follow it with request_status."""
+        r = self.rl.research_request(request_id)
+        req = r.get("request") or {}
+        cap = float(req.get("max_usd") or 0)
+        if abs(cap - approved_usd) > 0.005:
+            raise ValueError(f"the user approved ${approved_usd:,.2f}, but this request may "
+                             f"spend up to ${cap:,.2f}: ask them about that cap, or file a new "
+                             f"request with max_usd={approved_usd:g}")
+        if r.get("state") == "quoted":
+            if not anyway and (r.get("quote") or {}).get("status") == "unlikely":
+                raise ValueError(        # registering it now would decline it for good
+                    "the quote says this study is unlikely to reach an answer: file a request "
+                    "with a higher max_usd or a larger effect, or, if the user still wants "
+                    "this one, call start_request again with anyway=true")
+            r = self.rl.register_request(request_id, anyway=anyway)
+        if r.get("state") == "declined":
+            return r
+        here = bool(req.get("cmd"))
+        out = self.rl.start_request(request_id, worker=here)
+        if not here:
+            return out
+        # never a command RunLab sends back: only the one filed in this session
+        cmd = self.cmds.get(request_id) or "<your training command, with {arm} and {seed}>"
+        study = str((out.get("study") or {}).get("id"))
+        return {**out, "run": f"runlab-client worker --study {shlex.quote(study)} --cmd "
+                              + shlex.quote(cmd)}
+
+
+def ask_user(r: dict[str, Any]) -> str:
+    """What to put to the user before start_request: the cap, the expected cost, the odds."""
+    q = r.get("quote") or {}
+    cap = float((r.get("request") or {}).get("max_usd") or 0)
+    parts = [f"This study may spend up to ${cap:,.2f}"]
+    if isinstance(q.get("usd_mean"), (int, float)):
+        parts.append(f"about ${q['usd_mean']:,.2f} on average")
+    if isinstance(q.get("p_decided"), (int, float)):
+        parts.append(f"with a {q['p_decided']:.0%} chance of an answer within "
+                     f"{q.get('n_cap')} seeds per arm")
+    if q.get("status") == "unlikely":
+        parts.append("which RunLab calls unlikely to reach an answer: it needs anyway=true")
+    return (", ".join(parts) + ". Show the user this and wait for their yes; then call "
+            f"start_request with approved_usd={cap:g}.")
+
+
+READ = ("whoami", "research_verdicts", "get_verdict", "report", "study_status", "sanity",
+        "evidence", "request_status")
 SIGN_IN = ("login",)             # served with --read-only too: reading needs a sign-in
 WRITE = ("plan_study", "record_results", "import_runs", "import_from", "compare",
-         "compare_evals", "start_worker_study")
-RECORDED = ("compare", "compare_evals", "start_worker_study")   # each call adds a record
+         "compare_evals", "start_worker_study", "file_request", "start_request")
+RECORDED = ("compare", "compare_evals", "start_worker_study",   # each call adds a record
+            "file_request", "start_request")
 OPEN_WORLD = ("import_from",)    # reaches W&B or MLflow as well as RunLab
 
 
@@ -397,15 +548,18 @@ def did_it_help(change: str = "", baseline: str = "", metric: str = "",
 returns, and call login again once I have approved.
 2. If runs of both arms already exist (W&B, MLflow, a CSV file, a results table), store \
 them with import_from or import_runs, then compare. If the verdict decides, skip to step 6.
-3. Otherwise call plan_study before any seed runs: the hypothesis, n_max (start at 5 or more \
-seeds per arm and follow the power check it returns), stopping msprt.
+3. Otherwise call evidence for what past studies found: a replicated answer may be enough. \
+Then call plan_study before any seed runs: the hypothesis, n_max (start at 5 or more \
+seeds per arm and follow the power check it returns), stopping msprt. Run one short run \
+first and pass its output to sanity: fix whatever fails before you spend seeds.
 4. Run both arms with the same seeds and the same budget (steps, epochs, data, tuning \
 trials, hardware); change nothing else. Print `RESULT: <arm> <metric>=<value> seed=<n>` \
 once per seed and arm, and send the output with record_results. Or call start_worker_study \
 and run the `run` command it returns, then follow it with study_status.
-5. Call compare. insufficient means more seeds; refused says why (a gate or the plan).
-6. Tell me the verdict in its own words, with the effect, its CI and p, and the seeds per \
-arm. Say it improved only on a_better.
+5. Call compare. insufficient means more seeds; refused says why (a gate or the plan). \
+Do its next_step.
+6. Tell me the verdict's safe_claim, with the effect, its CI and p, and the seeds per arm. \
+Never write its do_not_claim. Say it improved only on a_better.
 7. Before writing results up anywhere, call report and quote only the verdicts it allows."""
 
 

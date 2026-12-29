@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uvx --from 'runlab-client>=0.4.24' runlab-client check-claims",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

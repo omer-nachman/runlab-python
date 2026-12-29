@@ -1,0 +1,17 @@
+{
+  "name": "runlab",
+  "owner": {"name": "omer-nachman", "url": "https://github.com/omer-nachman/runlab-python"},
+  "description": "RunLab for coding agents: did my change actually help?",
+  "plugins": [
+    {
+      "name": "runlab",
+      "source": "./plugins/runlab",
+      "description": "Test whether a change to a model, data, recipe or prompt helped: a short skill and RunLab's MCP tools."
+    },
+    {
+      "name": "runlab-check",
+      "source": "./plugins/runlab-check",
+      "description": "Before the agent finishes, ask once when its message claims a metric gain without a test. Offline."
+    }
+  ]
+}

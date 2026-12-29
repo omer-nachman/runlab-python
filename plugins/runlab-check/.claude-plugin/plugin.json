@@ -1,0 +1,10 @@
+{
+  "name": "runlab-check",
+  "version": "0.4.24",
+  "description": "Before the agent finishes, ask once when its message claims a metric gain without a test. Offline.",
+  "author": {"name": "omer-nachman"},
+  "homepage": "https://github.com/omer-nachman/runlab-python",
+  "repository": "https://github.com/omer-nachman/runlab-python",
+  "license": "MIT",
+  "keywords": ["machine-learning", "statistics", "hooks"]
+}

@@ -66,6 +66,7 @@ jobs:
           /tmp/v/bin/python -c "import pathlib, runlab_client; assert (pathlib.Path(runlab_client.__file__).parent / 'py.typed').is_file(), 'wheel lacks py.typed'"
           /tmp/v/bin/runlab --version && /tmp/v/bin/runlab-client --version
           /tmp/v/bin/python -m runlab_client --version
+          /tmp/v/bin/runlab-client guide | grep "using RunLab from a coding agent"   # AGENTS.md is in the wheel
           /tmp/v/bin/python -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('runlab') is not None)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

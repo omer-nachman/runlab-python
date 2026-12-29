@@ -2,7 +2,8 @@
 
 Use this when a user asks whether a change (to a model, data, training recipe or prompt)
 actually helped. RunLab turns per-seed numbers into a verdict with a 95 % confidence
-interval, checked against a plan registered before the seeds ran.
+interval, checked against a plan registered before the seeds ran. `runlab-client guide` prints
+this page as it was when the installed version was released (offline, no sign-in).
 
 ## Setup
 
@@ -10,31 +11,40 @@ interval, checked against a plan registered before the seeds ran.
   dependencies). If pip refuses (`externally-managed-environment` or Python < 3.10), install the
   CLI with `uv tool install -U --force runlab-client` (code importing `runlab_client` still uses
   pip inside its own env).
-- **Sign in:** Ask the user to run `runlab login` once (opens GitHub sign-in in a browser; never
-  approve for them). After that, `RunLab()` uses the saved key automatically and `runlab whoami`
-  confirms identity. `runlab demo` signs in and runs a simulated comparison in `runlab-demo` (a
-  smoke check only, never report its numbers).
+- **Sign in:** with the MCP tools, call `login`, show the user the link and the code it returns,
+  and call it again once they have approved. Without them, ask the user to run `runlab login`
+  (opens GitHub sign-in in a browser). Never approve for them. After that, `RunLab()` and the MCP
+  tools use the saved key, and `runlab whoami` confirms identity. `runlab demo` signs in and runs
+  a simulated comparison in `runlab-demo` (a smoke check only, never report its numbers).
 - **CI / auth check:** In CI, set `RUNLAB_TOKEN` (and optional `RUNLAB_URL`, default
   `https://runlab.tools`), or grant `permissions: id-token: write` in GitHub Actions on a personal
   repo for keyless sign-in. Never print, log, or commit any token or `~/.config/runlab/token`.
   `RunLab().me()` returns `{"name": ..., "role": ...}` (`agent` can write; `viewer` is read-only).
-  On 401, ask the user to run `runlab login` again — don't retry.
-- **MCP (optional):** With `pip install -U 'runlab-client[mcp]'`, register `runlab-client mcp` as
-  a stdio MCP command (e.g. `claude mcp add runlab -- runlab-client mcp`). Its tools follow the
-  same loop (`plan_study`, `record_results`, `compare`, `compare_evals`, `report`, plus `whoami`,
-  `research_verdicts`, `get_verdict`, `study_status`, `start_worker_study`, `import_runs`,
-  `import_from` for runs already logged) and rules below. Not signed in: call `login` and show
-  the user the link and code it returns, then call it again. The prompt `did_it_help` walks
-  the whole test.
+  On 401, sign in again as above — don't retry.
+- **Plugin (Claude Code and Codex):** a short skill plus the MCP tools, started by
+  [uv](https://docs.astral.sh/uv/), so nothing else to install:
+  `claude plugin marketplace add omer-nachman/runlab-python`, then
+  `claude plugin install runlab@runlab`; in Codex `codex plugin marketplace add
+  omer-nachman/runlab-python`, then `codex plugin add runlab@runlab`.
+- **MCP without the plugin:** `pip install -U 'runlab-client[mcp]'`, then register
+  `runlab-client mcp` as a stdio MCP command (e.g. `claude mcp add runlab -- runlab-client mcp`).
+- **MCP tools**, by step of the loop below: `login`, `whoami`; `evidence` (what past studies
+  found); `plan_study`; `sanity` (one short run's log, before you pay for its seeds);
+  `record_results`, `import_runs`, `import_from`, or `start_worker_study` and `study_status`;
+  `compare`, `compare_evals`; `research_verdicts`, `get_verdict`, `report`; and `file_request`,
+  `start_request`, `request_status` for a study under a dollar cap. The prompt `did_it_help`
+  walks the whole test.
 
 ## The loop
 
-1. **Plan before any seed runs.** Call
-   `plan(project=..., a=..., b=..., metric=..., hypothesis=..., n_max=N, stopping="fixed")`. `a` is
-   the change, `b` is the baseline. (`plan` defaults to `stopping="msprt"` for sequential studies
-   and `scale="auto"`, which uses `log` for latency/cost/perplexity/memory/throughput metrics and
-   `raw` otherwise.) Re-sending the same plan is safe; changing a plan needs `amend="<reason>"`
-   (tell the user why).
+1. **Plan before any seed runs.** Look at past studies first (`evidence`): a replicated answer may
+   be enough. Then call `plan(project=..., a=..., b=..., metric=..., hypothesis=..., n_max=N)`. `a`
+   is the change, `b` is the baseline. The default `stopping="msprt"` lets a worker or a study stop
+   as soon as the evidence decides; `stopping="fixed"` always runs all N seeds. The default
+   `scale="auto"` uses `log` for latency/cost/perplexity/memory/throughput metrics and `raw`
+   otherwise. Re-sending the same plan is safe; changing a plan needs `amend="<reason>"` (tell the
+   user why). Before spending seeds, run one short run and pass its log to `sanity(log=...)`; fix
+   what fails.
 2. **Record or import seeds `0..N-1` for both arms**, using the same seeds for both and constant
    params across an arm's seeds:
    - From Python: `result(project=..., arm=..., seed=s, <metric>=value)` or `record(project=..., results=text)` with `RESULT: <arm> <metric>=<value> seed=<n>` lines.
@@ -42,9 +52,11 @@ interval, checked against a plan registered before the seeds ran.
      `mlflow://EXPERIMENT`, or a `.csv` path); unfinished runs are left out and counted.
    - For offline export (no sign-in, including `lmeval:DIR` and `inspect:LOGS` / `.eval`):
      `runlab format SOURCE --project P [--metric M] -o FILE` writes a sealed `runlab.format/v1` file.
-3. **Compare once, after all N seeds:** `v = compare(project=..., a=..., b=..., metric=...)`.
-4. **Report** to the user: quote `v["text"]`, then state `v["verdict"]`, `v["prereg"]["status"]`,
-   and every entry in `v["warnings"]`.
+3. **Compare once:** `v = compare(project=..., a=..., b=..., metric=...)`, after all N seeds, or
+   when a worker or a study says it has stopped.
+4. **Report** to the user: write `v["safe_claim"]`, never what `v["do_not_claim"]` names, and do
+   `v["next_step"]`. Add `v["verdict"]`, `v["prereg"]["status"]` and every entry in
+   `v["warnings"]`; `v["text"]` is the full wording.
 5. **Before claiming a win** in a paper, PR, or summary, call `report(project=...)`. Quote only
    claims with `status == "quotable"`, using their `quote`.
 
@@ -52,9 +64,13 @@ interval, checked against a plan registered before the seeds ran.
 
 - Don't call `compare` while seeds are still running. Its p-value is valid for one look; calling it
   again on grown data warns `peeking` and makes the pair `not_quotable` in `report()`. To stop
-  early validly, plan with `stopping="msprt"`, then either run seeds locally with
+  early validly, keep the default `stopping="msprt"` and let the seeds run under
   `runlab worker --project ... --a ... --b ... --metric ... --max-usd ... --usd-per-hour ... --cmd "<cmd with {arm} {seed}>"`
-  (stdout prints `<metric>=<value>`) or call `start_study(...)` and `wait_study(id)`.
+  (stdout prints `<metric>=<value>`) or `start_study(...)` and `wait_study(id)`: they test after
+  every pair and stop themselves.
+- Without a verdict, don't write that a change improved anything: say how many runs there were and
+  that it is not tested. `runlab-client check-claims` looks for such a sentence before an agent
+  finishes (a Stop hook, off unless you install the plugin `runlab-check@runlab`).
 - `no_detectable_difference` is not "no effect". Say "no detectable difference at N seeds". To test
   equivalence, pass `margin=<smallest difference that matters>` (metric units) or, for skewed
   metrics (latency, cost, loss), `margin_pct=<percent of baseline>`.
@@ -83,6 +99,6 @@ interval, checked against a plan registered before the seeds ran.
 ## Reference
 
 - [README.md](https://github.com/omer-nachman/runlab-python/blob/main/README.md): full guide, verdicts, CLI, and Python client reference.
-- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (29 operations under `/api/v1`).
+- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (30 operations under `/api/v1`).
 - [examples/quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): the full loop in Python.
 - [examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the loop over HTTP.

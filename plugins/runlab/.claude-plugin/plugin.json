@@ -1,0 +1,10 @@
+{
+  "name": "runlab",
+  "version": "0.4.24",
+  "description": "Test whether a change to a model, data, recipe or prompt helped: a short skill and RunLab's MCP tools.",
+  "author": {"name": "omer-nachman"},
+  "homepage": "https://github.com/omer-nachman/runlab-python",
+  "repository": "https://github.com/omer-nachman/runlab-python",
+  "license": "MIT",
+  "keywords": ["machine-learning", "statistics", "experiments", "evals"]
+}
