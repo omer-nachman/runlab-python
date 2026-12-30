@@ -452,10 +452,11 @@ def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, A
             alike = [c for c, s in cols.items() if s.lower() == name.lower()]
             if len(alike) == 1:
                 cols[alike[0]] = name
-    return [{cols.get(k, k) if k is not None else None:
+    # DictReader puts surplus cells under None. Only named columns are importable.
+    return [{cols.get(k, k):
              v.strip().replace(",", ".") if sep == ";" and isinstance(v, str)
              and DECIMAL_COMMA.fullmatch(v) else v
-             for k, v in r.items()} for r in rows]
+             for k, v in r.items() if k is not None} for r in rows]
 
 
 def _given(value: Any) -> bool:
@@ -1037,9 +1038,8 @@ def summary(out: dict[str, Any], dest: str) -> list[str]:
     if out["partial"]:
         lines.append(f"{out['partial']} Inspect logs partial (samples errored or unscored: "
                      "each mean is over the samples that survived)")
-    name = dest if dest != "stdout" else "FILE"
-    lines.append(f"on a RunLab install: runlab research format check {name} (the conformance "
-                 f"suite), runlab research format import {name} (adds it to the project)")
+    lines.append("Export complete. The separate runlab research format import command "
+                 "requires the full RunLab installation.")
     return lines
 
 

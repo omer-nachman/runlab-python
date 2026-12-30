@@ -66,8 +66,8 @@ this page as it was when the installed version was released (offline, no sign-in
   again on grown data warns `peeking` and makes the pair `not_quotable` in `report()`. To stop
   early validly, keep the default `stopping="msprt"` and let the seeds run under
   `runlab worker --project ... --a ... --b ... --metric ... --max-usd ... --usd-per-hour ... --cmd "<cmd with {arm} {seed}>"`
-  (stdout prints `<metric>=<value>`) or `start_study(...)` and `wait_study(id)`: they test after
-  every pair and stop themselves.
+  (stdout prints `<metric>=<value>`) or call `study = start_study(...)` and
+  `wait_study(study_id=study["id"])`.
 - Without a verdict, don't write that a change improved anything: say how many runs there were and
   that it is not tested. `runlab-client check-claims` looks for such a sentence before an agent
   finishes (a Stop hook, off unless you install the plugin `runlab-check@runlab`).
@@ -87,7 +87,8 @@ this page as it was when the installed version was released (offline, no sign-in
   least 4 pairs (3 + 1 headroom). Tell the user the quote (`r["quote"]["status"]`, `p_decided`,
   `usd_mean`) and `r["decision"]["outcome"]`. A `declined` request ran nothing (do not call
   `deliverable` on it); its `decision["reason"]` names the cap that would decide. When `state ==
-  "decided"`, fetch and check the bundle with `deliverable(r["id"])` and `verify_deliverable(d)`.
+  "decided"`, fetch the bundle with `bundle = deliverable(request_id=r["id"])` and check it
+  with `verify_deliverable(deliverable=bundle)`.
   Report `win_pending_audit` as a win not yet replicated on fresh seeds, never as `supported`.
 - The client retries reads and idempotent writes (`plan`, `record`/`result`, `import_runs`/
   `import_from`, `compare`, `compare_evals`, `work`, `link`, `verify_deliverable`) on connection

@@ -59,6 +59,7 @@ from __future__ import annotations
 import base64
 import email.utils
 import functools
+import http.client
 import json
 import math
 import os
@@ -75,12 +76,13 @@ import urllib.request
 import uuid
 import warnings
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-__all__ = ["RunLab", "RunLabError", "config_dir", "login", "result_line", "saved_login"]
-__version__ = "0.4.24"
+__all__ = ["Project", "RunLab", "RunLabError", "config_dir",
+           "login", "result_line", "saved_login"]
+__version__ = "0.4.25"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -158,7 +160,7 @@ def _arm_was_experiment(fn: _F) -> _F:
 
 
 class RunLabError(RuntimeError):
-    """An HTTP error (`status` 400-599) or RunLab unreachable (`status` 0)."""
+    """An HTTP error or malformed response (HTTP status), or unreachable (status 0)."""
 
     def __init__(self, status: int, message: str, request_id: str = "") -> None:
         super().__init__(f"HTTP {status}: {message}"
@@ -192,6 +194,12 @@ class RunLab:
         self.backoff_s = backoff_s
         self._oidc: tuple[str, float] = ("", 0.0)     # GitHub Actions token, refetch after
 
+    def project(self, name: str) -> Project:
+        """Bind a project name for plan, record, compare, report and history."""
+        if not name.strip():
+            raise ValueError("give a project name")
+        return Project(self, name)
+
     # ------------------------------------------------------------------ HTTP
 
     def _actions_token(self) -> str:
@@ -222,7 +230,8 @@ class RunLab:
         return token
 
     def request(self, method: str, path: str, body: dict[str, Any] | None = None,
-                params: dict[str, Any] | None = None, *, retry: bool | None = None) -> Any:
+                params: dict[str, Any] | None = None, *, retry: bool | None = None
+                ) -> dict[str, Any]:
         """One call to `/api/v1{path}`; returns the decoded JSON body. `retry`: whether a
         repeat is safe (default: GET only), so a lost answer is asked for again."""
         q = {k: v for k, v in (params or {}).items() if v is not None}
@@ -245,16 +254,24 @@ class RunLab:
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
                 with _OPENER.open(req, timeout=self.timeout) as r:  # noqa: S310
-                    return json.loads(r.read() or b"{}")
+                    try:
+                        response = json.loads(r.read())
+                    except (ValueError, http.client.IncompleteRead):
+                        response = None
+                    if not isinstance(response, dict):
+                        raise RunLabError(r.status, "expected a JSON object from RunLab",
+                                          r.headers.get("X-Request-Id", rid)) from None
+                    return response
             except urllib.error.HTTPError as exc:
                 if exc.code in RETRY_STATUS and i + 1 < attempts:
                     wait = _retry_after(exc.headers.get("Retry-After"))
                     time.sleep(self.backoff_s * 2 ** i if wait is None else wait)
                     continue
                 try:
-                    msg = json.loads(exc.read() or b"{}").get("error") or exc.reason
-                except ValueError:
-                    msg = exc.reason
+                    error = json.loads(exc.read())
+                except (ValueError, OSError, http.client.IncompleteRead):
+                    error = None
+                msg = (error.get("error") if isinstance(error, dict) else None) or exc.reason
                 if exc.code == 401 and not token and os.environ.get("GITHUB_ACTIONS") == "true":
                     msg = (f"{msg}; in GitHub Actions give the job `permissions: id-token: "
                            "write` (keyless) or set RUNLAB_TOKEN")
@@ -300,8 +317,10 @@ class RunLab:
     @_arm_was_experiment
     def result(self, project: str, arm: str, *, seed: int | None = None,
                params: dict[str, Any] | None = None, **metrics: float) -> dict[str, Any]:
-        """One seed's numbers for one arm: `rl.result("demo", "treatment", acc=0.91, seed=3)`.
-        Sends one RESULT line per metric in a single call."""
+        """Send one seed's metrics for one arm in a single call, one RESULT line per metric.
+
+        `rl.result(project="demo", arm="treatment", seed=3, acc=0.91)`
+        """
         if not metrics:
             raise ValueError("give at least one metric, e.g. acc=0.91")
         return self.record(project, [result_line(arm, m, v, seed=seed, **(params or {}))
@@ -336,22 +355,27 @@ class RunLab:
         columns; every other column is a param. At most 10,000 rows (2 MiB) a call; the same
         rows sent again store nothing twice. Returns `runs`, `added`, `skipped` (already
         stored), `diverged` (NaN / inf values) and `experiments`."""
-        return self.request("POST", "/research/import", {
-            "project": project, "rows": rows, "metrics": metrics, "experiment": experiment,
-            "seed": seed, **({"source": source} if source else {})}, retry=True)
+        from .trackers import import_body
+
+        body = import_body(project, rows, metrics, experiment, seed, source)
+        return self.request("POST", "/research/import", body, retry=True)
 
     def import_from(self, source: str, project: str, metrics: str | list[str], *,
                     arm: str | None = None, tracking_uri: str = "",
-                    include_unfinished: bool = False) -> dict[str, Any]:
+                    include_unfinished: bool = False, dry_run: bool = False,
+                    include_params: list[str] | None = None,
+                    exclude_params: list[str] | None = None) -> dict[str, Any]:
         """Runs you logged in W&B (`wandb://ENTITY/PROJECT`), MLflow (`mlflow://EXPERIMENT`)
         or a CSV file, read on this machine with your own tracker sign-in and sent with
         `import_runs` (`runlab import`; extras `wandb`, `mlflow`). Returns the summed counts,
         `unfinished` (runs not sent, per arm and state), `left_out` and `next`: how to record
-        the next runs as they finish."""
+        the next runs as they finish. dry_run returns the masked request bodies in batches
+        without contacting RunLab. Pick extra params with include_params or exclude_params."""
         from . import trackers
 
         return trackers.send(self, source, project, metrics, arm=arm, uri=tracking_uri,
-                             include_unfinished=include_unfinished)
+                             include_unfinished=include_unfinished, dry_run=dry_run,
+                             include_params=include_params, exclude_params=exclude_params)
 
     def verdicts(self, project: str = "", limit: int = 50,
                  recheck: bool = False) -> dict[str, Any]:
@@ -632,8 +656,8 @@ class RunLab:
                       params: dict[str, Any] | None = None,
                       arm_params: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
         """Run a registered request; returns `{"request", "study"}`. `worker=True`: your
-        machine runs it, `run_worker(study["id"], cmd)`. A refusal raises RunLabError (400)
-        before anything runs. Never retried."""
+        machine runs it with `run_worker(study_id=study["id"], cmd=cmd)`. A refusal raises
+        RunLabError (400) before anything runs. Never retried."""
         body: dict[str, Any] = {"worker": True} if worker else {}
         if params:
             body["params"] = params
@@ -693,6 +717,35 @@ class RunLab:
         if cmd is not None:
             self.run_worker(out["study"]["id"], cmd, timeout=None, log=log)
         return self.wait_request(r["id"], timeout=timeout, poll_s=poll_s)
+
+
+class Project:
+    """Reuse a project name and the same RunLab connection across calls."""
+
+    def __init__(self, client: RunLab, name: str) -> None:
+        self.client = client
+        self.name = name
+
+    def plan(self, a: str, b: str, metric: str, hypothesis: str, n_max: int,
+             **options: Any) -> dict[str, Any]:
+        return self.client.plan(self.name, a, b, metric, hypothesis, n_max, **options)
+
+    def record(self, arm: str, *, seed: int | None = None,
+               params: dict[str, Any] | None = None, **metrics: float) -> dict[str, Any]:
+        """Send one seed's metrics. Use record_lines for a batch."""
+        return self.client.result(self.name, arm, seed=seed, params=params, **metrics)
+
+    def record_lines(self, lines: str | list[str]) -> dict[str, Any]:
+        return self.client.record(self.name, lines)
+
+    def compare(self, a: str, b: str, metric: str, **options: Any) -> dict[str, Any]:
+        return self.client.compare(self.name, a, b, metric, **options)
+
+    def report(self, *, arm: str = "", metric: str = "", q: float = 0.05) -> dict[str, Any]:
+        return self.client.report(self.name, arm=arm, metric=metric, q=q)
+
+    def history(self, limit: int = 50, recheck: bool = False) -> dict[str, Any]:
+        return self.client.verdicts(self.name, limit, recheck)
 
 
 def _req(request_id: str) -> str:
@@ -1183,9 +1236,106 @@ def _cmd_mcp(args: Any) -> int:
     return 0
 
 
+def _workflow_parsers(sub: Any) -> None:
+    record = sub.add_parser("record", help="record a seed or RESULT lines from a log")
+    record.add_argument("--project", required=True)
+    source = record.add_mutually_exclusive_group(required=True)
+    source.add_argument("--arm", help="name of the arm for one seed")
+    source.add_argument("--file", metavar="LOG", help="read only RESULT: lines (- for stdin)")
+    record.add_argument("--seed", type=int, help="seed for --arm")
+    record.add_argument("--metric", action="append", metavar="NAME=VALUE",
+                        help="metric for --arm (repeatable)")
+    history = sub.add_parser("history", help="list recorded verdicts, newest first")
+    history.add_argument("--project", default="", help="limit to one project")
+    history.add_argument("--limit", type=int, default=50, help="maximum verdicts (default 50)")
+    history.add_argument("--recheck", action="store_true", help="check for stale verdicts")
+    doctor = sub.add_parser("doctor", help="check local setup and optional integrations")
+    doctor.add_argument("--online", action="store_true", help="also verify sign-in with RunLab")
+    for command in (record, history, doctor):
+        command.add_argument("--url", help="RunLab URL (default RUNLAB_URL or saved sign-in)")
+        command.add_argument("--json", action="store_true", help="print machine-readable JSON")
+
+
+def _record(rl: RunLab, args: Any) -> dict[str, Any]:
+    if args.file is not None:
+        if args.seed is not None or args.metric:
+            raise ValueError("use --seed and --metric with --arm only")
+        if args.file == "-":
+            lines = _results(sys.stdin)
+        else:
+            with Path(args.file).open(encoding="utf-8") as log:
+                lines = _results(log)
+    else:
+        if args.seed is None or not args.metric:
+            raise ValueError("give --seed N and --metric NAME=VALUE with --arm")
+        metrics: dict[str, float] = {}
+        for pair in args.metric:
+            key, _, value = pair.partition("=")
+            if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", key) or not value:
+                raise ValueError("give --metric NAME=VALUE, e.g. --metric acc=0.91")
+            if key in {"reported", "seed"}:
+                raise ValueError(f"reserved metric {key!r}")
+            if key in metrics:
+                raise ValueError(f"repeated metric {key!r}")
+            metrics[key] = float(value)
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", args.arm):
+            raise ValueError("arm must start with a letter and use letters, digits, _ . -")
+        lines = [result_line(args.arm, key, val, seed=args.seed) for key, val in metrics.items()]
+    return rl.record(args.project, lines)
+
+
+def _results(log: Iterable[str]) -> list[str]:
+    lines = [line.strip() for line in log if line.lstrip().startswith("RESULT:")]
+    if not lines:
+        raise ValueError("no RESULT: lines found")
+    return lines
+
+
+def _doctor(rl: RunLab, args: Any) -> dict[str, Any]:
+    from importlib.util import find_spec
+
+    oidc = all(os.environ.get("ACTIONS_ID_TOKEN_REQUEST_" + k) for k in ("TOKEN", "URL"))
+    auth = "key present" if rl.token else "GitHub Actions OIDC" if oidc else "missing"
+    out: dict[str, Any] = {
+        "client": __version__, "python": sys.version.split()[0], "credentials": auth,
+        "available": [name for name in ("wandb", "mlflow", "yaml", "mcp") if find_spec(name)]}
+    if not rl.token and not oidc:
+        out["next"] = f"{args.prog} login"
+    elif args.online:
+        out["role"] = rl.me()["role"]
+    return out
+
+
+def _run_workflow(args: Any) -> int:
+    try:
+        rl = RunLab(args.url)
+        if args.command == "doctor":
+            out = _doctor(rl, args)
+            lines = [f"{k}: {v}" for k, v in out.items() if k != "available"]
+            lines.append("optional modules: " + (", ".join(out["available"]) or "none"))
+        elif args.command == "record":
+            out = _record(rl, args)
+            lines = [f"{out['stored']} stored, {out['already']} already recorded"]
+        else:
+            if args.limit < 1:
+                raise ValueError("give a positive --limit")
+            out = rl.verdicts(args.project, args.limit, args.recheck)
+            lines = [f"#{v['id']} {v['project']}  {v['a']} vs {v['b']} on {v['metric']}: "
+                     f"{v['verdict']}" + (" (stale)" if v.get("stale") else "")
+                     for v in out["verdicts"]] or ["No recorded verdicts."]
+    except (RunLabError, ValueError, OSError, KeyError, TypeError) as exc:
+        hint = ""
+        if isinstance(exc, RunLabError) and exc.status == 401:
+            hint = f" (run {args.prog} login)"
+        print(f"error: {_printable(exc)}{hint}", file=sys.stderr)
+        return 1 if isinstance(exc, RunLabError) else 2
+    print(json.dumps(out) if args.json else "\n".join(map(_printable, lines)))
+    return int(args.command == "doctor" and args.online and "role" not in out)
+
+
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
-    """`runlab login | whoami | logout | demo | link | unlink | worker | import | format | verdict |
-    mcp | guide | check-claims`
+    """`runlab login | whoami | logout | demo | link | unlink | worker | import | format |
+    record | history | doctor | verdict | mcp | guide | check-claims`
     (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
@@ -1282,11 +1432,14 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    "offline, no sign-in.")
     from . import claims, openformat, trackers, verdict
 
+    _workflow_parsers(sub)
     claims.add_parser(sub)
     verdict.add_parser(sub)
     trackers.add_parser(sub)
     openformat.add_parser(sub)
     args = ap.parse_args(argv)
+    if args.command in ("record", "history", "doctor"):
+        return _run_workflow(args)
     if args.command == "verdict":
         return verdict.run(args)
     if args.command == "import":

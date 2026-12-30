@@ -227,14 +227,17 @@ class Tools:
         next and history rank and replay the same evidence."""
         if view in ("prior", "history") and not method.strip():
             raise ValueError(f"view={view} needs a method")
-        kw = {"baseline": baseline, "metric": metric, "project": project}
         if view == "prior":
-            return self.rl.evidence_prior(method, on, **kw)
+            return self.rl.evidence_prior(method=method, on=on, baseline=baseline,
+                                          metric=metric, project=project)
         if view == "next":
-            return self.rl.evidence_next(method, on, **kw)
+            return self.rl.evidence_next(method=method, on=on, baseline=baseline,
+                                         metric=metric, project=project)
         if view == "history":
-            return self.rl.evidence_history(method, on, **kw)
-        d = self.rl.evidence(method, on, **kw)
+            return self.rl.evidence_history(method=method, on=on, baseline=baseline,
+                                            metric=metric, project=project)
+        d = self.rl.evidence(method=method, on=on, baseline=baseline,
+                             metric=metric, project=project)
         groups = d.get("groups")
         if isinstance(groups, list) and len(groups) > MAX_GROUPS:
             d = {**d, "groups": groups[:MAX_GROUPS], "more_groups": len(groups) - MAX_GROUPS}

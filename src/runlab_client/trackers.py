@@ -37,7 +37,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .openformat import _whole  # a seed kept exact: 2**53 + 1 is not 2**53
+from .openformat import SECRET_PARAM, _whole, mask, redact
 
 if TYPE_CHECKING:
     from . import RunLab
@@ -361,14 +361,59 @@ def nudge(kind: str, project: str, metric: str) -> str:
             f'RunLab().record({project!r}, f"RESULT: {{arm}} {metric}={{value}} seed={{seed}}")')
 
 
+def _clean(key: str, value: Any) -> Any:
+    """Use the offline export's masking rules, including nested caller-supplied params."""
+    value = mask(key.strip(), value)
+    if isinstance(value, dict):
+        return {k: _clean(str(k), v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_clean("", v) for v in value]
+    return value
+
+
+def import_body(project: str, rows: list[dict[str, Any]], metrics: str | list[str],
+                experiment: str, seed: str, source: str | None) -> dict[str, Any]:
+    """Build the same request for the preview, Python tables, CLI and agent imports."""
+    clean = [{k: _clean(str(k), v) for k, v in row.items()} for row in rows]
+    return {"project": project, "rows": clean, "metrics": metrics,
+            "experiment": experiment, "seed": seed, **({"source": source} if source else {})}
+
+
+def _select_params(rows: list[dict[str, Any]], metrics: list[str],
+                   include: list[str] | None, exclude: list[str] | None) -> None:
+    """Filter only optional params. Never collapse a training history into independent runs."""
+    if include is None and not exclude:
+        return
+    if include is not None and exclude:
+        raise ValueError("choose either include_params or exclude_params")
+    if isinstance(include, str) or isinstance(exclude, str):
+        raise ValueError("pass parameter names as a list")
+    chosen = set(include or exclude or [])
+    required = set(RESERVED) | set(metrics)
+    optional = {k for row in rows for k in row
+                if k not in required and k.strip().lower() not in HISTORY}
+    if chosen - optional:
+        raise ValueError("unknown or required parameter(s): " + ", ".join(sorted(chosen - optional))
+                         + ". Check --dry-run without filters for available parameters.")
+    for row in rows:
+        for key in list(row):
+            if key not in optional:
+                continue
+            if (key in chosen) != (include is not None):
+                del row[key]
+
+
 def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
          arm: str | None = None, uri: str = "", include_unfinished: bool = False,
-         client: Any = None) -> dict[str, Any]:
+         client: Any = None, dry_run: bool = False, include_params: list[str] | None = None,
+         exclude_params: list[str] | None = None) -> dict[str, Any]:
     """Read `source` here and send its runs to `project` (`RunLab.import_from`)."""
     names = [m.strip() for given in ([metrics] if isinstance(metrics, str) else metrics)
              for m in given.split(",") if m.strip()]
     if not names:
         raise ValueError("name the metric(s) to import, e.g. acc")
+    if arm and SECRET_PARAM.search(arm.strip()):
+        raise ValueError("choose a non-credential column for --arm")
     kind, where = parse(source)
     long: dict[str, Any] = {}
     runs = read(kind, where, uri=uri, client=client, metrics=names, long=long, arm=arm)
@@ -376,7 +421,15 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
         has_arm(runs, arm, names)
     runs, unfinished = select(runs, include_unfinished, arm)
     rows, left, unsent = table(runs, names, arm)
+    if arm is not None and arm in (exclude_params or []):
+        raise ValueError("the selected arm column cannot be excluded")
+    _select_params(rows, names, include_params, exclude_params)
     calls = list(batches(rows, names, steps(runs)))    # a refused one before any is sent
+    if dry_run:
+        return {"dry_run": True, "calls": 0, "left_out": left,
+                "unfinished": {redact(k): v for k, v in unfinished.items()},
+                "batches": [import_body(project, part, group, "experiment", "seed", kind)
+                            for group, part in calls]}
     total: dict[str, Any] = {"project": project, "source": kind, "metrics": names, "runs": 0,
                              "added": 0, "skipped": 0, "diverged": 0, "unreadable": 0,
                              "calls": 0}
@@ -444,6 +497,13 @@ def add_parser(sub: Any) -> None:
                     help="MLflow tracking URI (default: MLFLOW_TRACKING_URI, else MLflow's own)")
     im.add_argument("--include-unfinished", action="store_true", help="also send crashed, "
                     "killed and failed runs, with a state param (running ones never)")
+    im.add_argument("--dry-run", action="store_true", help="print the masked request bodies "
+                    "as JSON without contacting RunLab (trackers are still read)")
+    params = im.add_mutually_exclusive_group()
+    params.add_argument("--include-param", action="append", metavar="KEY",
+                        help="keep only these extra parameters (repeatable)")
+    params.add_argument("--exclude-param", action="append", metavar="KEY",
+                        help="omit these extra parameters (repeatable)")
     im.add_argument("--json", action="store_true", help="print the counts as JSON")
     im.add_argument("--url", help="your RunLab URL (default: env RUNLAB_URL, else the one you "
                     "logged in to)")
@@ -457,12 +517,15 @@ def run(args: Any) -> int:
     try:
         out = RunLab(args.url, args.token).import_from(
             args.source, args.project, args.metric, arm=args.arm,
-            tracking_uri=args.tracking_uri, include_unfinished=args.include_unfinished)
+            tracking_uri=args.tracking_uri, include_unfinished=args.include_unfinished,
+            dry_run=args.dry_run, include_params=args.include_param,
+            exclude_params=args.exclude_param)
     except RunLabError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(out, sort_keys=True) if args.json else "\n".join(summary(out, args.source)))
+    print(json.dumps(out, sort_keys=True) if args.json or args.dry_run
+          else "\n".join(summary(out, args.source)))
     return 0

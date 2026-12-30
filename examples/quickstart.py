@@ -10,7 +10,7 @@
 import random
 import sys
 
-from runlab_client import RunLab, RunLabError
+from runlab_client import RunLab, RunLabError, result_line
 
 PROJECT = sys.argv[1] if len(sys.argv) > 1 else "quickstart"
 SEEDS = 10
@@ -30,10 +30,13 @@ try:
                    hypothesis="the change raises accuracy", n_max=SEEDS, stopping="fixed")
     print(plan["text"], end="\n\n")
     # 2. Record each seed's metric for both arms (same seeds for both: a paired test).
-    #    acc=... names the metric (the plan's metric="acc") and gives this seed's value.
+    #    Send the 20 RESULT lines together once both arms have finished.
+    lines = []
     for seed in range(SEEDS):
-        rl.result(project=PROJECT, arm="treatment", acc=train("treatment", seed), seed=seed)
-        rl.result(project=PROJECT, arm="baseline", acc=train("baseline", seed), seed=seed)
+        for arm in ("treatment", "baseline"):
+            accuracy = train(arm=arm, seed=seed)
+            lines.append(result_line(arm=arm, metric="acc", value=accuracy, seed=seed))
+    rl.record(project=PROJECT, results=lines)
     # 3. Compare once, after all planned seeds ran.
     v = rl.compare(project=PROJECT, a="treatment", b="baseline", metric="acc")
     # 4. May a write-up quote it? (false discovery rate across every pair of the project)
@@ -46,4 +49,5 @@ print("verdict:", v["verdict"], "| preregistration:", v.get("prereg", {}).get("s
 for w in v.get("warnings", []):
     print("warning:", w["kind"], "-", w["message"])
 for c in claims:
-    print(f"{c['status']}: {c['quote']}")
+    if c["id"] == v.get("verdict_id"):
+        print(f"{c['status']}: {c['quote'] if c['status'] == 'quotable' else c['why']}")

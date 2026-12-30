@@ -1,0 +1,13 @@
+experiment,seed,val_acc,lr,fold,note
+baseline,0,0.818,0.001,validation,synthetic
+mixup,0,0.831,0.001,validation,synthetic
+baseline,1,0.814,0.001,validation,synthetic
+mixup,1,0.825,0.001,validation,synthetic
+baseline,2,0.826,0.001,validation,synthetic
+mixup,2,0.823,0.001,validation,synthetic
+baseline,3,0.803,0.001,validation,synthetic
+mixup,3,0.816,0.001,validation,synthetic
+baseline,4,0.821,0.001,validation,synthetic
+mixup,4,0.832,0.001,validation,synthetic
+baseline,5,0.816,0.001,validation,synthetic
+mixup,5,0.820,0.001,validation,synthetic

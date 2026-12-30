@@ -4,6 +4,21 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.4.25 (2026-12-30)
+
+### Added
+- Preview masked import batches with `runlab import --dry-run`. Select extra parameters with
+  `--include-param` or `--exclude-param`. Python's `import_from` takes the same options.
+- `runlab record` sends one seed or the RESULT lines from a log. `runlab history` lists
+  verdicts and `runlab doctor` checks the local setup. All three support `--json`.
+- `RunLab().project(name)` reuses a project name across calls. The Python quickstart now
+  sends the results for both arms in one request.
+
+### Fixed
+- Imports now mask credential fields and recognized token patterns before sending rows.
+- Invalid JSON responses raise `RunLabError` with the HTTP status and request ID.
+- Export guidance distinguishes commands that need the full RunLab installation.
+
 ## 0.4.24 (2026-12-28)
 
 ### Added
