@@ -23,7 +23,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -82,6 +82,12 @@ EvalRows = Annotated[list[dict[str, Any]], Field(min_length=1, max_length=20_000
     "source: that platform's experiment records as it returns them"))]
 PerArm = Annotated[dict[str, dict[str, str | int | float]] | None, Field(
     description='Per-arm placeholder values, keyed by arm: {"mixup": {"alpha": 0.2}}')]
+
+
+def _plain(reply: object) -> dict[str, Any]:
+    """A typed reply as the plain object it is: a tool's output schema comes from its return
+    annotation, and a tool may add fields to the reply."""
+    return cast("dict[str, Any]", reply)
 
 
 def compact(obj: Any, limit: int = MAX_CHARS) -> str:
@@ -156,13 +162,13 @@ class Tools:
         """Recorded verdicts, newest first: arms, metric, the test's p, CI and effect, and the
         verdict in words. recheck=true judges each pair again on today's results; `stale`
         marks the ones whose call changed."""
-        return self.rl.verdicts(project, limit, recheck)
+        return _plain(self.rl.verdicts(project, limit, recheck))
 
     def get_verdict(self, verdict_id: Annotated[int, Field(ge=1, le=10**12)]
                     ) -> dict[str, Any]:
         """One verdict in full: each seed's value per arm, the difference worked out again,
         and whether it still holds on today's results."""
-        return self.rl.verdict(verdict_id)
+        return _plain(self.rl.verdict(verdict_id))
 
     def report(self, project: Project, arm: Annotated[str, Field(
             max_length=200, description="Only claims about this arm")] = "",
@@ -173,7 +179,7 @@ class Tools:
         """Before writing results up: which of the project's verdicts may be quoted once the
         number of comparisons is accounted for (Benjamini-Hochberg at q), each with the text
         to quote, or why it may not be."""
-        return self.rl.report(project, arm=arm, metric=metric, q=q)
+        return _plain(self.rl.report(project, arm=arm, metric=metric, q=q))
 
     def study_status(self, study_id: Annotated[str, Field(
             max_length=64, description="A study id, st_... (empty: list the newest)")] = "",
@@ -181,7 +187,7 @@ class Tools:
         """One seed study (state, pairs run, decision, winner, dollars spent), or the newest
         studies when no id is given."""
         if study_id:
-            return self.rl.study(study_id)
+            return _plain(self.rl.study(study_id))
         return {"studies": self.rl.studies(project, limit)}
 
     def sanity(self, log: Annotated[str, Field(min_length=1, max_length=1_000_000, description=(
@@ -207,9 +213,10 @@ class Tools:
         """Check one short training run before you pay for its seeds: ok, and one check each
         for a flat or diverging loss, a wrong first loss, leakage and silent bugs (pass, warn
         or fail, with why). ok false: fix the run first. Runs and stores no code."""
-        return self.rl.sanity(log, metric=metric, classes=classes, val_metric=val_metric,
-                              train_metric=train_metric, shuffled_log=shuffled_log,
-                              baseline=baseline, code=code, overfit=overfit, surface=SURFACE)
+        return _plain(self.rl.sanity(
+            log, metric=metric, classes=classes, val_metric=val_metric,
+            train_metric=train_metric, shuffled_log=shuffled_log, baseline=baseline, code=code,
+            overfit=overfit, surface=SURFACE))
 
     def evidence(self, method: Annotated[str, Field(max_length=200, description=(
             "The change asked about, e.g. label smoothing (prior and history need one)"))] = "",
@@ -228,16 +235,16 @@ class Tools:
         if view in ("prior", "history") and not method.strip():
             raise ValueError(f"view={view} needs a method")
         if view == "prior":
-            return self.rl.evidence_prior(method=method, on=on, baseline=baseline,
-                                          metric=metric, project=project)
+            return _plain(self.rl.evidence_prior(method=method, on=on, baseline=baseline,
+                                                 metric=metric, project=project))
         if view == "next":
-            return self.rl.evidence_next(method=method, on=on, baseline=baseline,
-                                         metric=metric, project=project)
+            return _plain(self.rl.evidence_next(method=method, on=on, baseline=baseline,
+                                                metric=metric, project=project))
         if view == "history":
-            return self.rl.evidence_history(method=method, on=on, baseline=baseline,
-                                            metric=metric, project=project)
-        d = self.rl.evidence(method=method, on=on, baseline=baseline,
-                             metric=metric, project=project)
+            return _plain(self.rl.evidence_history(method=method, on=on, baseline=baseline,
+                                                   metric=metric, project=project))
+        d = _plain(self.rl.evidence(method=method, on=on, baseline=baseline,
+                                    metric=metric, project=project))
         groups = d.get("groups")
         if isinstance(groups, list) and len(groups) > MAX_GROUPS:
             d = {**d, "groups": groups[:MAX_GROUPS], "more_groups": len(groups) - MAX_GROUPS}
@@ -249,7 +256,7 @@ class Tools:
         """One research request (state, quote, plan, study, decision), or the newest when no
         id is given."""
         if request_id:
-            return self.rl.research_request(request_id)
+            return _plain(self.rl.research_request(request_id))
         return {"requests": self.rl.research_requests(project, limit)}
 
     # ------------------------------------------------------------- sign-in
@@ -312,17 +319,10 @@ class Tools:
         as the evidence decides), and scale (auto uses log for latency/cost/perplexity/memory/
         throughput, else raw). Returns the plan and a power check; compare later holds the
         verdict to it. Sending the same plan again returns the stored one."""
-        opts: dict[str, Any] = {"better": better, "stopping": stopping, "scale": scale,
-                                "alpha": alpha}
-        if n_min is not None:
-            opts["n_min"] = n_min
-        if rope is not None:
-            opts["rope"] = rope
-        if margin_pct is not None:
-            opts["margin_pct"] = margin_pct
-        if amend:
-            opts["amend"] = amend
-        return self.rl.plan(project, a, b, metric, hypothesis, n_max, **opts)
+        return _plain(self.rl.plan(
+            project, a, b, metric, hypothesis, n_max, better=better, stopping=stopping,
+            scale=scale, alpha=alpha, n_min=n_min, rope=rope, margin_pct=margin_pct,
+            amend=amend or None))
 
     def record_results(self, project: Project, results: Annotated[str, Field(
             min_length=1, max_length=4_000_000,
@@ -331,7 +331,7 @@ class Tools:
         """Store seed results, one `RESULT: <arm> <metric>=<value> seed=<n>` line per seed
         and metric (`RESULT: new acc=0.912 seed=3`). Lines RunLab already holds are not
         stored twice (`already`)."""
-        return self.rl.record(project, results)
+        return _plain(self.rl.record(project, results))
 
     def import_runs(self, project: Project, rows: Annotated[list[dict[str, Any]], Field(
             min_length=1, max_length=10_000, description=(
@@ -351,8 +351,8 @@ class Tools:
         runs you already have before any new seed runs. At most 10,000 rows (2 MiB) a call;
         the same rows sent again store nothing twice. Returns runs, added, skipped (already
         stored), diverged (NaN / inf values) and experiments (the arms)."""
-        return self.rl.import_runs(project, rows, metrics, experiment=experiment, seed=seed,
-                                   source=source or None)
+        return _plain(self.rl.import_runs(project, rows, metrics, experiment=experiment,
+                                          seed=seed, source=source or None))
 
     def import_from(self, source: Annotated[str, Field(
             min_length=1, max_length=2000, description=(
@@ -393,15 +393,16 @@ class Tools:
         (record more seeds) or refused (a gate or the plan says no, and why), with p, CI and
         minimum detectable effect. Write its safe_claim, never its do_not_claim, and do its
         next_step. Each call is recorded and counts as a look at the data."""
-        opts: dict[str, Any] = {"better": better, "alpha": alpha, "surface": SURFACE}
+        body: dict[str, Any] = {"project": project, "a": a, "b": b, "metric": metric,
+                                "better": better, "alpha": alpha, "surface": SURFACE}
         if margin is not None:
-            opts["margin"] = margin
+            body["margin"] = margin
         if margin_pct is not None:
-            opts["margin_pct"] = margin_pct
+            body["margin_pct"] = margin_pct
         if not self.timed:
-            opts["first_verdict_seconds"] = round(time.monotonic() - self.started, 3)
-            opts["first_on_install"] = not (config_dir() / FIRST_MARK).exists()
-        out = self.rl.compare(project, a, b, metric, **opts)
+            body["first_verdict_seconds"] = round(time.monotonic() - self.started, 3)
+            body["first_on_install"] = not (config_dir() / FIRST_MARK).exists()
+        out = _plain(self.rl.request("POST", "/research/compare", body, retry=True))
         if not self.timed and out.get("verdict") not in (None, "refused"):
             self.timed = True
             _mark(FIRST_MARK)
@@ -422,11 +423,12 @@ class Tools:
         labels is below the floor), with each row's numbers, and safe_claim, do_not_claim and
         next_step as compare gives. Each call is recorded. over=formats asks whether it holds
         over new prompt formats (fmt)."""
-        opts: dict[str, Any] = {"source": source, "better": better, "alpha": alpha,
-                                "over": over, "surface": SURFACE}
+        body: dict[str, Any] = {"project": project, "a": a, "b": b, "source": source,
+                                "better": better, "alpha": alpha, "over": over,
+                                "surface": SURFACE}
         if metrics:
-            opts["metrics"] = metrics
-        return self.rl.compare_evals(project, a, b, **opts)
+            body["metrics"] = metrics
+        return _plain(self.rl.request("POST", "/research/evals/compare", body, retry=True))
 
     def start_worker_study(self, project: Project, a: ArmName, b: ArmName, metric: ArmName,
                            max_usd: Usd, usd_per_hour: Annotated[float, Field(
@@ -469,7 +471,7 @@ class Tools:
                                  usd_per_hour=usd_per_hour, effect=effect, sd=sd,
                                  hypothesis=hypothesis or None)
         self.cmds[str(r.get("id"))] = cmd
-        return {**r, "ask_user": ask_user(r)}
+        return {**r, "ask_user": ask_user(_plain(r))}
 
     def start_request(self, request_id: Annotated[str, Field(min_length=1, max_length=64)],
                       approved_usd: Annotated[float, Field(gt=0, le=100_000, description=(
@@ -496,9 +498,9 @@ class Tools:
                     "this one, call start_request again with anyway=true")
             r = self.rl.register_request(request_id, anyway=anyway)
         if r.get("state") == "declined":
-            return r
+            return _plain(r)
         here = bool(req.get("cmd"))
-        out = self.rl.start_request(request_id, worker=here)
+        out = _plain(self.rl.start_request(request_id, worker=here))
         if not here:
             return out
         # never a command RunLab sends back: only the one filed in this session

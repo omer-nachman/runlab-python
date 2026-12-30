@@ -14,8 +14,9 @@ this page as it was when the installed version was released (offline, no sign-in
 - **Sign in:** with the MCP tools, call `login`, show the user the link and the code it returns,
   and call it again once they have approved. Without them, ask the user to run `runlab login`
   (opens GitHub sign-in in a browser). Never approve for them. After that, `RunLab()` and the MCP
-  tools use the saved key, and `runlab whoami` confirms identity. `runlab demo` signs in and runs
-  a simulated comparison in `runlab-demo` (a smoke check only, never report its numbers).
+  tools use the saved key, and `runlab whoami` confirms identity.
+  `runlab demo` needs no sign-in: it judges simulated seeds (a smoke check only, never report its
+  numbers).
 - **CI / auth check:** In CI, set `RUNLAB_TOKEN` (and optional `RUNLAB_URL`, default
   `https://runlab.tools`), or grant `permissions: id-token: write` in GitHub Actions on a personal
   repo for keyless sign-in. Never print, log, or commit any token or `~/.config/runlab/token`.
@@ -50,10 +51,12 @@ this page as it was when the installed version was released (offline, no sign-in
    - From Python: `result(project=..., arm=..., seed=s, <metric>=value)` or `record(project=..., results=text)` with `RESULT: <arm> <metric>=<value> seed=<n>` lines.
    - From existing tracker runs: `runlab import wandb://ENTITY/PROJECT --project P --metric M` (or
      `mlflow://EXPERIMENT`, or a `.csv` path); unfinished runs are left out and counted.
+     Add `--compare A B` for the verdict in the same command.
    - For offline export (no sign-in, including `lmeval:DIR` and `inspect:LOGS` / `.eval`):
      `runlab format SOURCE --project P [--metric M] -o FILE` writes a sealed `runlab.format/v1` file.
 3. **Compare once:** `v = compare(project=..., a=..., b=..., metric=...)`, after all N seeds, or
-   when a worker or a study says it has stopped.
+   when a worker or a study says it has stopped. From a shell, `runlab plan`, `runlab compare` and
+   `runlab report` do the same (`--json`).
 4. **Report** to the user: write `v["safe_claim"]`, never what `v["do_not_claim"]` names, and do
    `v["next_step"]`. Add `v["verdict"]`, `v["prereg"]["status"]` and every entry in
    `v["warnings"]`; `v["text"]` is the full wording.

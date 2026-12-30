@@ -45,9 +45,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from . import _NAME, _OPENER, RunLab, RunLabError, __version__
+
+if TYPE_CHECKING:
+    from .replies import Comparison
 
 CHECK_NAME = "runlab verdict"
 MARK = "<!-- runlab-verdict -->"            # first line of the pull-request comment
@@ -86,7 +89,7 @@ class Check:
     metric: str
     expect: str = "better"
     margin: float | None = None
-    better: str = "auto"
+    better: Literal["auto", "higher", "lower"] = "auto"
     alpha: float = 0.05
     missing: str = "failure"
 
@@ -173,7 +176,8 @@ def parse_spec(text: str) -> Spec:
         checks.append(Check(
             project=names["project"], a=names["a"], b=names["b"], metric=names["metric"],
             expect=expect, margin=margin,
-            better=_choice(i, "better", row.get("better", "auto"), ("auto", "higher", "lower")),
+            better=cast("Any", _choice(i, "better", row.get("better", "auto"),
+                                       ("auto", "higher", "lower"))),
             alpha=alpha,
             missing=_choice(i, "missing", row.get("missing", "failure"), ("failure", "neutral"))))
     return Spec(checks, paths)
@@ -440,17 +444,15 @@ class Row:
     check: Check
     conclusion: str                # success | failure | neutral
     why: str
-    v: dict[str, Any] | None = None    # the compare response; None when no verdict
+    v: Comparison | None = None        # None when no verdict
 
 
 def judge(rl: RunLab, c: Check) -> Row:
     """Compare `c`'s arms and hold the verdict to `c.expect`. An arm or metric with no
     results (RunLab answers 400) is `c.missing`; other RunLab errors raise."""
-    opts: dict[str, Any] = {"better": c.better, "alpha": c.alpha}
-    if c.margin is not None:
-        opts["margin"] = c.margin
     try:
-        v = rl.compare(c.project, c.a, c.b, c.metric, **opts)
+        v = rl.compare(c.project, c.a, c.b, c.metric, better=c.better, alpha=c.alpha,
+                       margin=c.margin)
     except RunLabError as exc:
         if exc.status != 400:
             raise
@@ -501,7 +503,7 @@ def markdown(rows: list[Row], head: str) -> str:
            "|---|---|---|---|---|---|---|---|"]
     notes = []
     for r in rows:
-        c, v = r.check, r.v or {}
+        c, v = r.check, cast("dict[str, Any]", r.v or {})
         lo_hi = v.get("ci") if isinstance(v.get("ci"), list) and len(v["ci"]) == 2 else None
         effect = _num(v.get("diff")) + (f" [{_num(lo_hi[0])}, {_num(lo_hi[1])}]"
                                         if lo_hi else "")

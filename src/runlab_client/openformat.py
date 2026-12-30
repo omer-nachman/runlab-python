@@ -446,7 +446,7 @@ def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, A
     rows = list(table)
     if not rows:
         return []
-    cols = {c: c.strip() for c in rows[0] if c is not None}
+    cols: dict[Any, Any] = {c: c.strip() for c in rows[0] if c is not None}
     for name in names:
         if name not in cols.values():
             alike = [c for c, s in cols.items() if s.lower() == name.lower()]

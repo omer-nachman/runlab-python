@@ -4,6 +4,26 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.5.0 (2026-12-30)
+
+### Changed
+- Breaking only for calls with a misspelled or unknown option: they now raise `TypeError` before
+  anything is sent (`compare(..., margn=0.05)`). Until now the option was sent along and ignored,
+  so a misspelled `margin`, `alpha` or `better` changed the verdict without a word.
+- Replies are typed (`runlab_client.replies`), and verdicts are `Literal`s. At run time they are
+  the same plain dicts; a type checker may ask code that annotates them `dict[str, Any]` to use
+  the new types.
+- `runlab demo` needs no sign-in: it prints the verdict on simulated seeds and stores nothing.
+  Signed in, it runs in a project of yours as before.
+
+### Added
+- `runlab plan`, `runlab compare` and `runlab report`: the loop from a shell, with `--json`.
+- `runlab import SOURCE ... --compare A B`: import W&B, MLflow or CSV runs and get the verdict in
+  one command, one per metric. `--better` sets the direction.
+- `plan(test=..., history=...)`: pick the test, or name the earlier pairs that show a metric's
+  shape. Left out, a plan uses `calibrated` when at least 5 earlier pairs of the project that
+  share no arm are skewed.
+
 ## 0.4.25 (2026-12-30)
 
 ### Added

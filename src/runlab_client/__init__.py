@@ -2,12 +2,12 @@
 
     $ pip install -U runlab-client    # installs, or upgrades an older copy (in a venv)
     $ uv tool install -U --force runlab-client  # or: the command alone, where pip refuses
-    $ runlab demo                     # GitHub sign-in, then a first verdict on simulated numbers
-    $ runlab login                    # sign in only; the key stays on this machine
+    $ runlab demo                     # a first verdict on simulated numbers, no sign-in
+    $ runlab login                    # sign in with GitHub; the key stays on this machine
 
     from runlab_client import RunLab
 
-    rl = RunLab()                     # the key `runlab demo` / `login` saved, or RUNLAB_TOKEN
+    rl = RunLab()                     # the key `runlab login` saved, or RUNLAB_TOKEN
     rl.plan(project="demo", a="treatment", b="baseline", metric="acc",
             hypothesis="the change helps", n_max=10, stopping="fixed")
     rl.result(project="demo", arm="treatment", acc=0.91, seed=0)
@@ -15,6 +15,10 @@
     ...                               # more seeds
     v = rl.compare(project="demo", a="treatment", b="baseline", metric="acc")
     print(v["verdict"], v["text"])
+
+The same from a shell: `runlab plan`, `runlab compare` and `runlab report` (commands.py), each
+with `--json`. Every reply is a plain dict, annotated with its keys (replies.py), so an editor
+completes them and a type checker finds a misspelled one; a misspelled option raises TypeError.
 
 Seeds on your own machine: `runlab worker` (or `RunLab.run_worker`) runs both arms of each
 seed pair RunLab hands out and posts the numbers back, until the plan's sequential test decides:
@@ -32,7 +36,8 @@ with the job's GitHub OIDC token instead (keyless: no secret to store), as the R
 owns the repository, for `runlab verdict`'s calls only.
 
 Runs already in W&B, MLflow or a CSV file: `runlab import wandb://ENTITY/PROJECT --project P
---metric acc` (trackers.py) reads them here, with your own tracker sign-in, and sends the rows.
+--metric acc --compare A B` (trackers.py) reads them here, with your own tracker sign-in, sends
+the rows and judges arm A against B; without `--compare` it only sends them.
 `runlab format` (openformat.py) writes the same runs to a sealed open-format file instead,
 with no RunLab account or sign-in: `runlab format wandb://ENTITY/PROJECT --project P --metric
 acc -o P.jsonl`.
@@ -78,11 +83,41 @@ import warnings
 import webbrowser
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+
+if TYPE_CHECKING:
+    from .replies import (
+        Comparison,
+        Deliverable,
+        DeliverableCheck,
+        EvalComparison,
+        EvidenceHistory,
+        EvidenceNext,
+        EvidencePage,
+        EvidencePrior,
+        EvidenceRecord,
+        Imported,
+        Me,
+        PlanReply,
+        Recorded,
+        Report,
+        RepositoryLink,
+        RepositoryLinksLinksItem,
+        RequestListRequestsItem,
+        RequestStarted,
+        RequestTemplatesTemplatesValue,
+        ResearchRequest,
+        SanityReport,
+        Study,
+        StudyWork,
+        Unlinked,
+        Verdict,
+        VerdictList,
+    )
 
 __all__ = ["Project", "RunLab", "RunLabError", "config_dir",
            "login", "result_line", "saved_login"]
-__version__ = "0.4.25"
+__version__ = "0.5.0"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -119,7 +154,8 @@ class _KeepTokenOnOrigin(urllib.request.HTTPRedirectHandler):
     same scheme, host and port, or the http -> https upgrade of the same host (requests'
     `should_strip_auth`); drop it on any other redirect."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(self, req: urllib.request.Request, fp: Any, code: int, msg: str,
+                         headers: Any, newurl: str) -> urllib.request.Request | None:
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         old, to = _origin(req.full_url), _origin(newurl)
         upgrade = old[:2] == ("http", to[1]) and to[0] == "https" and (old[2], to[2]) == (80, 443)
@@ -287,36 +323,51 @@ class RunLab:
 
     # --------------------------------------------------------------- account
 
-    def me(self) -> dict[str, Any]:
+    def me(self) -> Me:
         """Who the token belongs to: `name` and `role`. A quick check that access works."""
-        return self.request("GET", "/me")
+        return cast("Me", self.request("GET", "/me"))
 
     # -------------------------------------------------------------- research
 
     def plan(self, project: str, a: str, b: str, metric: str, hypothesis: str, n_max: int,
-             **options: Any) -> dict[str, Any]:
+             *, better: Literal["auto", "higher", "lower"] | None = None,
+             alpha: float | None = None, n_min: int | None = None,
+             stopping: Literal["msprt", "fixed"] | None = None,
+             scale: Literal["auto", "raw", "log", "logit", "rank"] | None = None,
+             rope: float | None = None, margin_pct: float | None = None,
+             amend: str | None = None,
+             test: Literal["t", "auto", "calibrated"] | None = None,
+             history: str | None = None) -> PlanReply:
         """Pre-register the comparison before any seed runs. Returns `plan`, `power_check`
-        and `text`. options: better ("auto" | "higher" | "lower"), alpha, n_min,
-        stopping ("msprt" | "fixed"), scale ("auto" | "raw" | "log" | "logit" | "rank": what
-        `compare` and studies test on; "auto", the default, is "log" for time, latency, cost,
-        perplexity, memory and throughput metric names, else "raw"), rope (the smallest
-        difference that matters, in the metric's units), margin_pct (the same as a % of the
-        baseline: equivalence of the ratio a/b within ±P %, tested on log ratios; implies
-        scale "log"; give rope or margin_pct), amend (a reason, to replace an earlier plan)."""
-        return self.request("POST", "/research/plans", {
+        and `text`. An option left out takes RunLab's default: better ("auto" | "higher" |
+        "lower"), alpha, n_min, stopping ("msprt" | "fixed"), scale ("auto" | "raw" | "log" |
+        "logit" | "rank": what `compare` and studies test on; "auto", the default, is "log" for
+        time, latency, cost, perplexity, memory and throughput metric names, else "raw"), rope
+        (the smallest difference that matters, in the metric's units), margin_pct (the same as
+        a % of the baseline: equivalence of the ratio a/b within ±P %, tested on log ratios;
+        implies scale "log"; give rope or margin_pct), amend (a reason, to replace an earlier plan),
+        test ("t": the paired t-test; "calibrated": a t-test calibrated on the shape of
+        earlier pairs, for skewed metrics; "auto": calibrated when those pairs are skewed),
+        history (the earlier pairs to learn the shape from, "A:B,C:D"; left out, the project's
+        own pairs on this metric). A misspelled option raises TypeError; one this version does
+        not know yet goes through `request`."""
+        return cast("PlanReply", self.request("POST", "/research/plans", {
             "project": project, "a": a, "b": b, "metric": metric,
-            "hypothesis": hypothesis, "n_max": n_max, **options}, retry=True)
+            "hypothesis": hypothesis, "n_max": n_max,
+            **_given(better=better, alpha=alpha, n_min=n_min, stopping=stopping, scale=scale,
+                     rope=rope, margin_pct=margin_pct, amend=amend, test=test,
+                     history=history)}, retry=True))
 
-    def record(self, project: str, results: str | list[str]) -> dict[str, Any]:
+    def record(self, project: str, results: str | list[str]) -> Recorded:
         """Store RESULT lines (one string, or a list of lines from `result_line`).
         Returns `stored` and `already` (lines RunLab had already)."""
         text = results if isinstance(results, str) else "\n".join(results)
-        return self.request("POST", "/research/results",
-                            {"project": project, "results": text}, retry=True)
+        return cast("Recorded", self.request("POST", "/research/results",
+                            {"project": project, "results": text}, retry=True))
 
     @_arm_was_experiment
     def result(self, project: str, arm: str, *, seed: int | None = None,
-               params: dict[str, Any] | None = None, **metrics: float) -> dict[str, Any]:
+               params: dict[str, Any] | None = None, **metrics: float) -> Recorded:
         """Send one seed's metrics for one arm in a single call, one RESULT line per metric.
 
         `rl.result(project="demo", arm="treatment", seed=3, acc=0.91)`
@@ -326,30 +377,40 @@ class RunLab:
         return self.record(project, [result_line(arm, m, v, seed=seed, **(params or {}))
                                      for m, v in metrics.items()])
 
-    def compare(self, project: str, a: str, b: str, metric: str,
-                **options: Any) -> dict[str, Any]:
+    def compare(self, project: str, a: str, b: str, metric: str, *,
+                better: Literal["auto", "higher", "lower"] | None = None,
+                alpha: float | None = None, margin: float | None = None,
+                margin_pct: float | None = None) -> Comparison:
         """Judge arm `a` against arm `b` on `metric`. Returns `verdict`, the test's numbers
-        and `text`. options: better ("auto" | "higher" | "lower"), alpha, margin (in the
+        and `text`. Options: better ("auto" | "higher" | "lower"), alpha, margin (in the
         metric's units), margin_pct (a % of `b`: equivalence of the ratio a/b, for skewed
         metrics); with neither, the plan's margin is used."""
-        return self.request("POST", "/research/compare", {
-            "project": project, "a": a, "b": b, "metric": metric, **options}, retry=True)
+        return cast("Comparison", self.request("POST", "/research/compare", {
+            "project": project, "a": a, "b": b, "metric": metric,
+            **_given(better=better, alpha=alpha, margin=margin, margin_pct=margin_pct)},
+            retry=True))
 
     def compare_evals(self, project: str, a: list[dict[str, Any]], b: list[dict[str, Any]],
-                      **options: Any) -> dict[str, Any]:
+                      *, source: Literal["items", "braintrust", "langfuse", "langsmith"]
+                      | None = None, alpha: float | None = None,
+                      better: Literal["higher", "lower"] | None = None,
+                      metrics: list[str] | None = None,
+                      over: Literal["items", "formats"] | None = None) -> EvalComparison:
         """Judge eval run `a` against eval run `b` item by item: one row per scored answer,
         `{"item": "q1", "value": 1}` (optional per row: task, metric, cluster, seed, fmt,
         judge). Returns `verdict` (a_better, b_better, mixed, no_detectable_difference,
-        insufficient or refused), one tested row per (task, metric) and `text`. options:
+        insufficient or refused), one tested row per (task, metric) and `text`. Options:
         source ("items", or "braintrust" / "langfuse" / "langsmith": each run one experiment's
         records as that platform returns them), alpha, better ("higher" | "lower"), metrics,
         over ("items" | "formats")."""
-        return self.request("POST", "/research/evals/compare", {
-            "project": project, "a": a, "b": b, **options}, retry=True)
+        return cast("EvalComparison", self.request("POST", "/research/evals/compare", {
+            "project": project, "a": a, "b": b,
+            **_given(source=source, alpha=alpha, better=better, metrics=metrics, over=over)},
+            retry=True))
 
     def import_runs(self, project: str, rows: list[dict[str, Any]], metrics: str | list[str],
                     *, experiment: str = "experiment", seed: str = "seed",
-                    source: str | None = None) -> dict[str, Any]:
+                    source: str | None = None) -> Imported:
         """Store a run table you already hold (a DataFrame's records, a tracker export), one
         row per run: column `experiment` names the arm, `seed` the seed, `metrics` the metric
         columns; every other column is a param. At most 10,000 rows (2 MiB) a call; the same
@@ -358,7 +419,7 @@ class RunLab:
         from .trackers import import_body
 
         body = import_body(project, rows, metrics, experiment, seed, source)
-        return self.request("POST", "/research/import", body, retry=True)
+        return cast("Imported", self.request("POST", "/research/import", body, retry=True))
 
     def import_from(self, source: str, project: str, metrics: str | list[str], *,
                     arm: str | None = None, tracking_uri: str = "",
@@ -378,29 +439,29 @@ class RunLab:
                              include_params=include_params, exclude_params=exclude_params)
 
     def verdicts(self, project: str = "", limit: int = 50,
-                 recheck: bool = False) -> dict[str, Any]:
+                 recheck: bool = False) -> VerdictList:
         """Recorded verdicts, newest first. recheck=True judges each pair again on today's
         results (`stale` says whether one changed)."""
-        return self.request("GET", "/research/verdicts", params={
-            "project": project or None, "limit": limit, "recheck": "1" if recheck else None})
+        return cast("VerdictList", self.request("GET", "/research/verdicts", params={
+            "project": project or None, "limit": limit, "recheck": "1" if recheck else None}))
 
-    def verdict(self, verdict_id: int) -> dict[str, Any]:
+    def verdict(self, verdict_id: int) -> Verdict:
         """One recorded verdict in full: each seed's values, the re-derived difference and
         whether it still holds on today's results."""
-        return self.request("GET", f"/verdicts/{int(verdict_id)}")
+        return cast("Verdict", self.request("GET", f"/verdicts/{int(verdict_id)}"))
 
     def report(self, project: str, *, arm: str = "", metric: str = "",
-               q: float = 0.05) -> dict[str, Any]:
+               q: float = 0.05) -> Report:
         """Which verdicts of a project you can quote, after correcting for the number of
         comparisons (false discovery rate `q`, Benjamini-Hochberg)."""
-        return self.request("GET", "/research/report", params={
-            "project": project, "arm": arm or None, "metric": metric or None, "q": q})
+        return cast("Report", self.request("GET", "/research/report", params={
+            "project": project, "arm": arm or None, "metric": metric or None, "q": q}))
 
     def sanity(self, log: str, *, metric: str | None = None, classes: int | None = None,
                val_metric: str | None = None, train_metric: str | None = None,
                shuffled_log: str | None = None, baseline: float | None = None,
                code: str | None = None, overfit: bool | None = None,
-               surface: str | None = None) -> dict[str, Any]:
+               surface: str | None = None) -> SanityReport:
         """Check one short run before you pay for its seeds: `ok`, and in `checks` one `pass`,
         `warn` or `fail` each (a flat or diverging loss, a wrong first loss, leakage, a silent
         bug in `code`). `log`: the run's printed output, e.g. "step 10 loss 0.52 val_acc 0.81".
@@ -413,49 +474,55 @@ class RunLab:
                      ("surface", surface)):
             if v is not None:
                 body[k] = v
-        return self.request("POST", "/research/sanity", body, retry=True)
+        return cast("SanityReport",
+                    self.request("POST", "/research/sanity", body, retry=True))
 
     # -------------------------------------------------------------- evidence
 
     def evidence(self, method: str = "", on: str = "", *, baseline: str = "", metric: str = "",
-                 project: str = "", alpha: float | None = None) -> dict[str, Any]:
+                 project: str = "", alpha: float | None = None) -> EvidencePage:
         """What RunLab already knows about `method`, before you spend seeds on it: `label`
         (supported, refuted, mixed, inconclusive, reported_only or unknown), one entry per
         question in `groups` with the pooled gain and how far to trust it, and the `records`
         behind them. `on`: words of the task or dataset. No method: the counts of the graph."""
-        return self._evidence("", method, on, baseline, metric, project, alpha=alpha)
+        return cast("EvidencePage",
+                    self._evidence("", method, on, baseline, metric, project, alpha=alpha))
 
     def evidence_prior(self, method: str, on: str = "", *, baseline: str = "", metric: str = "",
                        project: str = "", delta: float | None = None, sd: float | None = None,
-                       alpha: float | None = None) -> dict[str, Any]:
+                       alpha: float | None = None) -> EvidencePrior:
         """What a new study of `method` should expect: the likely gain `mu` with its prediction
         interval `pi`, and `seeds`, a seed count to plan with (`plan(..., n_max=...)`). It
         predicts; it is not a verdict. `delta`: the smallest gain worth having. `sd`: the
         seed-to-seed standard deviation of the paired difference, when you know it."""
-        return self._evidence("/prior", method, on, baseline, metric, project,
-                              delta=delta, sd=sd, alpha=alpha)
+        return cast("EvidencePrior",
+                    self._evidence("/prior", method, on, baseline, metric, project, delta=delta,
+                                   sd=sd, alpha=alpha))
 
     def evidence_history(self, method: str, on: str = "", *, baseline: str = "",
-                         metric: str = "", project: str = "") -> dict[str, Any]:
+                         metric: str = "", project: str = "") -> EvidenceHistory:
         """Every logged answer to one evidence question (`answers`, oldest first) and each time
         its label changed (`flips`)."""
-        return self._evidence("/history", method, on, baseline, metric, project)
+        return cast("EvidenceHistory",
+                    self._evidence("/history", method, on, baseline, metric, project))
 
     def evidence_next(self, method: str = "", on: str = "", *, baseline: str = "",
                       metric: str = "", project: str = "", seeds: int = 5,
                       gpu_h: float | None = None, limit: int = 10,
-                      alpha: float | None = None) -> dict[str, Any]:
+                      alpha: float | None = None) -> EvidenceNext:
         """Which questions `seeds` more paired seeds would most likely settle or contradict, per
         GPU-hour (`rows`, best first; `unpriced` where no record states a cost: pass `gpu_h` per
         paired seed). Runs nothing."""
-        return self._evidence("/next", method, on, baseline, metric, project,
-                              seeds=seeds, gpu_h=gpu_h, limit=limit, alpha=alpha)
+        return cast("EvidenceNext",
+                    self._evidence("/next", method, on, baseline, metric, project, seeds=seeds,
+                                   gpu_h=gpu_h, limit=limit, alpha=alpha))
 
-    def evidence_record(self, record: str, *, project: str = "") -> dict[str, Any]:
+    def evidence_record(self, record: str, *, project: str = "") -> EvidenceRecord:
         """One record of the evidence graph (`runlab.evidence/v1`) by its id."""
-        return self.request("GET", "/research/evidence/records/"
-                            + urllib.parse.quote(record, safe=""),
-                            params={"project": project or None})
+        return cast("EvidenceRecord",
+                    self.request("GET", "/research/evidence/records/"
+                                 + urllib.parse.quote(record, safe=""),
+                                 params={"project": project or None}))
 
     def _evidence(self, path: str, method: str, on: str, baseline: str, metric: str,
                   project: str, **options: Any) -> dict[str, Any]:
@@ -466,7 +533,7 @@ class RunLab:
     # ---------------------------------------------------- repository links
 
     def link(self, repo: str, projects: str | list[str] | None = None, *,
-             replace: bool = False) -> dict[str, Any]:
+             replace: bool = False) -> RepositoryLink:
         """Link the GitHub repository `repo` (`owner/name`) to your projects, so the RunLab
         GitHub App checks its pull requests from your results. `projects`: names or globs of
         your projects its checks may read (default every one). Needs full control of the
@@ -477,21 +544,24 @@ class RunLab:
             body["projects"] = projects
         if replace:
             body["replace"] = True
-        return self.request("POST", "/integrations/github/links", body, retry=True)
+        return cast("RepositoryLink",
+                    self.request("POST", "/integrations/github/links", body, retry=True))
 
-    def links(self) -> list[dict[str, Any]]:
+    def links(self) -> list[RepositoryLinksLinksItem]:
         """Your repository links, newest first (a repository you own needs none)."""
-        return self.request("GET", "/integrations/github/links")["links"]
+        return cast("list[RepositoryLinksLinksItem]",
+                    self.request("GET", "/integrations/github/links")["links"])
 
-    def unlink(self, link_id: int) -> dict[str, Any]:
+    def unlink(self, link_id: int) -> Unlinked:
         """Remove one of your links by its id. Returns `unlinked`."""
-        return self.request("POST", f"/integrations/github/links/{int(link_id)}/unlink", {})
+        return cast("Unlinked",
+                    self.request("POST", f"/integrations/github/links/{int(link_id)}/unlink", {}))
 
     # ----------------------------------------------------------- seed studies
 
     def start_study(self, project: str, command: str, a: str, b: str, metric: str,
                     max_usd: float, *, params: dict[str, Any] | None = None,
-                    arm_params: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                    arm_params: dict[str, dict[str, Any]] | None = None) -> Study:
         """Let RunLab run the seeds of a planned comparison under a hard dollar cap.
         `command` names the training command to run; `params` fill its placeholders
         for both arms, `arm_params` per arm, keyed by arm name: {"mixup": {"alpha": "0.2"}}.
@@ -502,21 +572,22 @@ class RunLab:
             body["params"] = params
         if arm_params:
             body["arm_params"] = arm_params
-        return self.request("POST", "/research/studies", body)
+        return cast("Study", self.request("POST", "/research/studies", body))
 
-    def study(self, study_id: str) -> dict[str, Any]:
+    def study(self, study_id: str) -> Study:
         """One study by id (`st_...`)."""
-        return self.request("GET", f"/research/studies/{urllib.parse.quote(study_id, safe='')}")
+        sid = urllib.parse.quote(study_id, safe="")
+        return cast("Study", self.request("GET", f"/research/studies/{sid}"))
 
-    def studies(self, project: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    def studies(self, project: str = "", limit: int = 50) -> list[Study]:
         """Studies, newest first."""
-        return self.request("GET", "/research/studies", params={
-            "project": project or None, "limit": limit})["studies"]
+        return cast("list[Study]", self.request("GET", "/research/studies", params={
+            "project": project or None, "limit": limit})["studies"])
 
     def start_worker_study(self, project: str, a: str, b: str, metric: str, max_usd: float,
                            usd_per_hour: float, *, params: dict[str, Any] | None = None,
                            arm_params: dict[str, dict[str, Any]] | None = None
-                           ) -> dict[str, Any]:
+                           ) -> Study:
         """A study whose seeds run on your machine (`run_worker`, `runlab worker`), stopped by
         the plan's sequential test, at `n_max` or before a pair would pass `max_usd`, with
         each pair's run time charged at `usd_per_hour` (what an hour of your machine costs).
@@ -528,12 +599,12 @@ class RunLab:
             body["params"] = params
         if arm_params:
             body["arm_params"] = arm_params
-        return self.request("POST", "/research/studies", body)
+        return cast("Study", self.request("POST", "/research/studies", body))
 
     def work(self, study_id: str, *, seed: int | None = None,
              results: str | list[str] | None = None, failed: list[str] | None = None,
              wall_s: float | None = None, worker: str | None = None,
-             lease_s: float | None = None) -> dict[str, Any]:
+             lease_s: float | None = None) -> StudyWork:
         """Post a finished pair (its `seed`, RESULT lines, the arms that `failed`, its run
         time `wall_s`) and get `{"study", "pair"}`: the next pair to run (`seed`, `arms` in
         run order, `params` per arm), or None with `retry_after_s` while other workers hold
@@ -545,12 +616,13 @@ class RunLab:
             body.update(seed=int(seed), failed=list(failed or []),
                         results=results if isinstance(results, str)
                         else "\n".join(results or []), wall_s=wall_s)
-        return self.request("POST", f"/research/studies/{urllib.parse.quote(study_id, safe='')}"
-                                    "/work", body, retry=True)
+        sid = urllib.parse.quote(study_id, safe="")
+        return cast("StudyWork",
+                    self.request("POST", f"/research/studies/{sid}/work", body, retry=True))
 
     def run_worker(self, study_id: str, cmd: str, *, worker: str | None = None,
                    cwd: str | None = None, timeout: float | None = None,
-                   lease_s: float | None = None, log: Any = None) -> dict[str, Any]:
+                   lease_s: float | None = None, log: Any = None) -> Study:
         """Run the study's seed pairs here until it ends; returns the ended study.
 
         `cmd` is your training command with `{arm}`, `{seed}` and your params' names as
@@ -605,7 +677,7 @@ class RunLab:
                             wall_s=wall, lease_s=lease_s)
 
     def wait_study(self, study_id: str, timeout: float = 24 * 3600,
-                   poll_s: float = 30.0) -> dict[str, Any]:
+                   poll_s: float = 30.0) -> Study:
         """Poll until the study stops running and return it. Raises TimeoutError after
         `timeout` seconds (the study keeps running in RunLab)."""
         deadline = time.monotonic() + timeout
@@ -625,7 +697,7 @@ class RunLab:
                      cmd: str | None = None, usd_per_hour: float | None = None,
                      effect: float | None = None, sd: float | None = None,
                      alpha: float | None = None, hypothesis: str | None = None,
-                     template: str | None = None) -> dict[str, Any]:
+                     template: str | None = None) -> ResearchRequest:
         """Ask "does `change` beat `baseline` on `metric` within `max_usd`?" and get the
         request, state `quoted`, priced before anything runs: `quote["p_decided"]` is the
         chance the run's own sequential test decides within the cap. Hosted: name one of your
@@ -640,21 +712,22 @@ class RunLab:
                      ("hypothesis", hypothesis), ("template", template)):
             if v is not None:
                 body[k] = v
-        return self.request("POST", "/research/requests", body)
+        return cast("ResearchRequest", self.request("POST", "/research/requests", body))
 
-    def request_templates(self) -> dict[str, dict[str, Any]]:
+    def request_templates(self) -> dict[str, RequestTemplatesTemplatesValue]:
         """The templates `file_request(template=...)` may name, e.g. `ablation`."""
-        return self.request("GET", "/research/request-templates")["templates"]
+        return cast("dict[str, RequestTemplatesTemplatesValue]",
+                    self.request("GET", "/research/request-templates")["templates"])
 
-    def register_request(self, request_id: str, *, anyway: bool = False) -> dict[str, Any]:
+    def register_request(self, request_id: str, *, anyway: bool = False) -> ResearchRequest:
         """Fix a quoted request's plan before any seed runs. A quote of `unlikely` declines
         it (state `declined`, with the cap that would do) unless `anyway`."""
-        return self.request("POST", f"{_req(request_id)}/register",
-                            {"anyway": True} if anyway else {})
+        return cast("ResearchRequest", self.request("POST", f"{_req(request_id)}/register",
+                            {"anyway": True} if anyway else {}))
 
     def start_request(self, request_id: str, *, worker: bool = False,
                       params: dict[str, Any] | None = None,
-                      arm_params: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+                      arm_params: dict[str, dict[str, Any]] | None = None) -> RequestStarted:
         """Run a registered request; returns `{"request", "study"}`. `worker=True`: your
         machine runs it with `run_worker(study_id=study["id"], cmd=cmd)`. A refusal raises
         RunLabError (400) before anything runs. Never retried."""
@@ -663,19 +736,21 @@ class RunLab:
             body["params"] = params
         if arm_params:
             body["arm_params"] = arm_params
-        return self.request("POST", f"{_req(request_id)}/start", body)
+        return cast("RequestStarted", self.request("POST", f"{_req(request_id)}/start", body))
 
-    def research_request(self, request_id: str) -> dict[str, Any]:
+    def research_request(self, request_id: str) -> ResearchRequest:
         """One request (`req_...`): its quote, plan, study and, once decided, `decision`."""
-        return self.request("GET", _req(request_id))
+        return cast("ResearchRequest", self.request("GET", _req(request_id)))
 
-    def research_requests(self, project: str = "", limit: int = 50) -> list[dict[str, Any]]:
+    def research_requests(self, project: str = "",
+                          limit: int = 50) -> list[RequestListRequestsItem]:
         """Requests, newest first, one row each."""
-        return self.request("GET", "/research/requests", params={
-            "project": project or None, "limit": limit})["requests"]
+        return cast("list[RequestListRequestsItem]",
+                    self.request("GET", "/research/requests", params={
+                        "project": project or None, "limit": limit})["requests"])
 
     def wait_request(self, request_id: str, timeout: float = 24 * 3600,
-                     poll_s: float = 30.0) -> dict[str, Any]:
+                     poll_s: float = 30.0) -> ResearchRequest:
         """Poll until the request is no longer `registered` or `running` and return it.
         Raises TimeoutError after `timeout` seconds (the request keeps running)."""
         deadline = time.monotonic() + timeout
@@ -688,21 +763,22 @@ class RunLab:
                                    f"{timeout:.0f}s")
             time.sleep(poll_s)
 
-    def deliverable(self, request_id: str) -> dict[str, Any]:
+    def deliverable(self, request_id: str) -> Deliverable:
         """A decided request's deliverable: `format`, `body` (request, quote, plan and its
         text, decision, per-seed paired differences) and `sha256` over `body`."""
-        return self.request("GET", f"{_req(request_id)}/deliverable")
+        return cast("Deliverable", self.request("GET", f"{_req(request_id)}/deliverable"))
 
-    def verify_deliverable(self, deliverable: dict[str, Any]) -> dict[str, Any]:
+    def verify_deliverable(self, deliverable: dict[str, Any]) -> DeliverableCheck:
         """Recompute what a deliverable claims (hash, spend <= cap, the test from its
         per-seed values, the plan's hash): `status` pass or fail, `failed`, `checks`."""
-        return self.request("POST", "/research/requests/verify", {"deliverable": deliverable},
-                            retry=True)
+        return cast("DeliverableCheck",
+                    self.request("POST", "/research/requests/verify", {"deliverable": deliverable},
+                                 retry=True))
 
     def ask(self, project: str, change: str, baseline: str, metric: str, max_usd: float,
             hours_per_run: float, *, cmd: str | None = None, anyway: bool = False,
             timeout: float = 24 * 3600, poll_s: float = 30.0, log: Any = None,
-            **options: Any) -> dict[str, Any]:
+            **options: Any) -> ResearchRequest:
         """One call from question to decided request: `file_request`, `register_request`,
         `start_request`, then wait. With `cmd` the seeds run here (`run_worker`; give
         `usd_per_hour`); else name a hosted `command`. Returns the request as it ended:
@@ -719,6 +795,11 @@ class RunLab:
         return self.wait_request(r["id"], timeout=timeout, poll_s=poll_s)
 
 
+def _given(**options: Any) -> dict[str, Any]:
+    """The options that were given: RunLab picks the default of the others."""
+    return {k: v for k, v in options.items() if v is not None}
+
+
 class Project:
     """Reuse a project name and the same RunLab connection across calls."""
 
@@ -726,25 +807,41 @@ class Project:
         self.client = client
         self.name = name
 
-    def plan(self, a: str, b: str, metric: str, hypothesis: str, n_max: int,
-             **options: Any) -> dict[str, Any]:
-        return self.client.plan(self.name, a, b, metric, hypothesis, n_max, **options)
+    def plan(self, a: str, b: str, metric: str, hypothesis: str, n_max: int, *,
+             better: Literal["auto", "higher", "lower"] | None = None,
+             alpha: float | None = None, n_min: int | None = None,
+             stopping: Literal["msprt", "fixed"] | None = None,
+             scale: Literal["auto", "raw", "log", "logit", "rank"] | None = None,
+             rope: float | None = None, margin_pct: float | None = None,
+             amend: str | None = None,
+             test: Literal["t", "auto", "calibrated"] | None = None,
+             history: str | None = None) -> PlanReply:
+        """`RunLab.plan` for this project, with the same options."""
+        return self.client.plan(self.name, a, b, metric, hypothesis, n_max, better=better,
+                                alpha=alpha, n_min=n_min, stopping=stopping, scale=scale,
+                                rope=rope, margin_pct=margin_pct, amend=amend, test=test,
+                                history=history)
 
     def record(self, arm: str, *, seed: int | None = None,
-               params: dict[str, Any] | None = None, **metrics: float) -> dict[str, Any]:
+               params: dict[str, Any] | None = None, **metrics: float) -> Recorded:
         """Send one seed's metrics. Use record_lines for a batch."""
         return self.client.result(self.name, arm, seed=seed, params=params, **metrics)
 
-    def record_lines(self, lines: str | list[str]) -> dict[str, Any]:
+    def record_lines(self, lines: str | list[str]) -> Recorded:
         return self.client.record(self.name, lines)
 
-    def compare(self, a: str, b: str, metric: str, **options: Any) -> dict[str, Any]:
-        return self.client.compare(self.name, a, b, metric, **options)
+    def compare(self, a: str, b: str, metric: str, *,
+                better: Literal["auto", "higher", "lower"] | None = None,
+                alpha: float | None = None, margin: float | None = None,
+                margin_pct: float | None = None) -> Comparison:
+        """`RunLab.compare` for this project, with the same options."""
+        return self.client.compare(self.name, a, b, metric, better=better, alpha=alpha,
+                                   margin=margin, margin_pct=margin_pct)
 
-    def report(self, *, arm: str = "", metric: str = "", q: float = 0.05) -> dict[str, Any]:
+    def report(self, *, arm: str = "", metric: str = "", q: float = 0.05) -> Report:
         return self.client.report(self.name, arm=arm, metric=metric, q=q)
 
-    def history(self, limit: int = 50, recheck: bool = False) -> dict[str, Any]:
+    def history(self, limit: int = 50, recheck: bool = False) -> VerdictList:
         return self.client.verdicts(self.name, limit, recheck)
 
 
@@ -1177,9 +1274,32 @@ def _demo_train(arm: str, seed: int) -> float:
     return 0.80 + rng.gauss(0, 0.01) + (0.02 if arm == "treatment" else 0.0)
 
 
+def _anonymous_demo(rl: RunLab, prog: str) -> int:
+    """The demo's verdict without an account: RunLab judges its own simulated sample. Nothing
+    is sent or stored, on this machine or in RunLab."""
+    t0 = time.monotonic()
+    try:
+        d = rl.request("GET", "/demo/verdict")
+    except RunLabError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        if exc.status in (401, 404):             # a RunLab that has no demo without sign-in
+            print(f"`{prog} login`, then `{prog} demo`, runs it in a project of yours.",
+                  file=sys.stderr)
+        return 1
+    print(f"{d['seeds']} seeds per arm, treatment vs baseline on {d['metric']}. {d['note']}\n")
+    print(d["text"])
+    for c in d["claims"]:
+        print(f"{c['status']}: {c['quote']}")
+    print(f"\nDone in {time.monotonic() - t0:.1f} s, no sign-in, nothing stored.\n"
+          f"Next, your own runs (W&B, MLflow or CSV):\n  {prog} login\n"
+          f"  {prog} import runs.csv --project P --metric acc --compare A B")
+    return 0
+
+
 def _cmd_demo(args: Any) -> int:
-    """Sign in if needed, then the whole loop on simulated numbers: plan, record 10 seeds per
-    arm, compare, check it is quotable; prints the verdict and where to go next."""
+    """The whole loop on simulated numbers: plan, record 10 seeds per arm, compare, check it is
+    quotable; prints the verdict and where to go next. Signed in, it runs in --project; else
+    RunLab judges the same numbers without an account."""
     def say(line: str) -> None:
         print(line, file=sys.stderr)
 
@@ -1187,9 +1307,7 @@ def _cmd_demo(args: Any) -> int:
     try:
         rl = RunLab(args.url)
         if not rl.token:
-            say(f"Not logged in to {rl.url}: signing in first.")
-            say(f"Logged in as {login(args.url, browser=not args.no_browser)['user']}")
-            rl = RunLab(args.url)
+            return _anonymous_demo(rl, args.prog)
         say(f"1/4 plan: treatment vs baseline on acc, {DEMO_SEEDS} seeds, one test at the end")
         rl.plan(project, "treatment", "baseline", "acc", n_max=DEMO_SEEDS, stopping="fixed",
                 hypothesis="the change raises accuracy")
@@ -1256,7 +1374,7 @@ def _workflow_parsers(sub: Any) -> None:
         command.add_argument("--json", action="store_true", help="print machine-readable JSON")
 
 
-def _record(rl: RunLab, args: Any) -> dict[str, Any]:
+def _record(rl: RunLab, args: Any) -> Recorded:
     if args.file is not None:
         if args.seed is not None or args.metric:
             raise ValueError("use --seed and --metric with --arm only")
@@ -1309,6 +1427,7 @@ def _doctor(rl: RunLab, args: Any) -> dict[str, Any]:
 def _run_workflow(args: Any) -> int:
     try:
         rl = RunLab(args.url)
+        out: Any
         if args.command == "doctor":
             out = _doctor(rl, args)
             lines = [f"{k}: {v}" for k, v in out.items() if k != "available"]
@@ -1334,8 +1453,8 @@ def _run_workflow(args: Any) -> int:
 
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
-    """`runlab login | whoami | logout | demo | link | unlink | worker | import | format |
-    record | history | doctor | verdict | mcp | guide | check-claims`
+    """`runlab login | whoami | logout | demo | plan | compare | report | record | history |
+    doctor | import | verdict | worker | format | link | unlink | mcp | guide | check-claims`
     (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
@@ -1367,15 +1486,16 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    f"lost laptop's), as `{prog} whoami --keys` lists them")
     g.add_argument("--all", action="store_true", help="sign out everywhere: revoke every API "
                    "key of yours and end every web sign-in")
-    dm = sub.add_parser("demo", help="try RunLab in one command: sign in if needed, then a "
-                        "10-seed comparison on simulated numbers, ending in a verdict",
-                        description="Sign in if this machine is not yet, then plan, record 10 "
-                        "simulated seeds per arm, compare and report, in the project --project.")
+    dm = sub.add_parser("demo", help="try RunLab in one command, no sign-in: a 10-seed "
+                        "comparison on simulated numbers, ending in a verdict",
+                        description="Judge 10 simulated seeds per arm and print the verdict. "
+                        "Without a sign-in nothing is stored; signed in, it plans, records, "
+                        "compares and reports in the project --project.")
     dm.add_argument("--project", default="runlab-demo",
-                    help="the project to use (default: runlab-demo)")
+                    help="signed in: the project to use (default: runlab-demo)")
     dm.add_argument("--url", help="your RunLab URL (default: env RUNLAB_URL, else the one you "
                     f"logged in to, else {DEFAULT_URL})")
-    dm.add_argument("--no-browser", action="store_true", help="only print the sign-in link")
+    dm.add_argument("--no-browser", action="store_true", help=argparse.SUPPRESS)  # no sign-in
     ln = sub.add_parser("link", help="link a GitHub repository to your projects, or list "
                         "your links", description="Link a repository the RunLab GitHub App is "
                         "installed on, so its pull requests get the `runlab verdict` check from "
@@ -1430,10 +1550,11 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    description="How a coding agent uses RunLab: sign-in, the loop from plan to "
                    "report, and the rules. The text of AGENTS.md for the installed version; "
                    "offline, no sign-in.")
-    from . import claims, openformat, trackers, verdict
+    from . import claims, commands, openformat, trackers, verdict
 
     _workflow_parsers(sub)
     claims.add_parser(sub)
+    commands.add_parser(sub)
     verdict.add_parser(sub)
     trackers.add_parser(sub)
     openformat.add_parser(sub)
@@ -1442,6 +1563,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
         return _run_workflow(args)
     if args.command == "verdict":
         return verdict.run(args)
+    if args.command in commands.NAMES:
+        return commands.run(args)
     if args.command == "import":
         return trackers.run(args)
     if args.command == "format":

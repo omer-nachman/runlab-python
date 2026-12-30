@@ -20,23 +20,28 @@ Preview them locally with `runlab import --dry-run`. Python 3.10+ and
 
 ```bash
 pip install -U runlab-client   # Python 3.10+, zero dependencies; upgrades an older copy
-runlab demo                    # signs in with GitHub, then runs a 10-seed demo
+runlab demo                    # a 10-seed demo, no sign-in needed
 ```
 
-The first time, a browser opens to sign in with GitHub. The demo plans, records 10 simulated seeds
-per arm, compares them, and prints a verdict in seconds (key lines shown):
+The demo compares 10 simulated seeds per arm and prints a verdict in seconds. Without a sign-in
+nothing is stored (key lines shown):
 
 ```text
 treatment vs baseline on acc (higher is better): treatment is better
   paired_t: diff +0.01868 [95% CI +0.01371, +0.02365], p=1.37e-05, n=10 (A 10, B 10)
   relative: +2.33% of B [95% CI +1.71%, +2.96%] (delta method)
-  pre-registered: follows plan 979193bc0c6d
 quotable: treatment − baseline on acc = +0.01868 (95 % CI [+0.01371, +0.02365]; paired_t, p = 1.37e-05, n = 10): treatment is better; survives Benjamini-Hochberg at q 0.05 across 1 pair(s) (q_BH 1.37e-05)
-
-The verdict page: https://runlab.tools/v/42
 ```
 
-To sign in without running the demo, run `runlab login`.
+Then your own runs, from W&B, MLflow or a CSV file, to a verdict:
+
+```bash
+runlab login                   # once per machine, with GitHub
+runlab import runs.csv --project resnet-aug --metric val_acc --compare mixup baseline
+```
+
+Signed in, `runlab demo` runs the whole loop (plan, record, compare, report) in a project of yours
+and prints the link of its verdict page.
 
 <details>
 <summary>No venv, Python &lt; 3.10, or pip says "externally-managed-environment"?</summary>
@@ -239,6 +244,16 @@ Importing again stores nothing twice, so re-run it as runs finish. From Python:
 import ends with the line that records the next seeds natively as they finish, so a
 [study](#studies-stop-early-as-seeds-run) can stop once the evidence decides.
 
+Add `--compare A B` (the change first, then the baseline) to get the verdict in the same command,
+one per imported metric:
+
+```bash
+runlab import runs.csv --project resnet-aug --metric val_acc --compare mixup baseline
+```
+
+Runs that were finished before any plan are judged without one, and the verdict says so. For the
+next seeds, run `runlab plan` first.
+
 ### Open-format export (`runlab format`)
 
 Write runs from W&B, MLflow, CSV, [lm-evaluation-harness](https://github.com/EleutherAI/lm-evaluation-harness),
@@ -399,11 +414,14 @@ Use `--json` with `record`, `history` or `doctor` for machine-readable output.
 
 | Command | What it does |
 |---|---|
-| `runlab demo [--project P] [--url URL] [--no-browser]` | Sign in if needed, then run a 10-seed simulated comparison in `runlab-demo`. |
+| `runlab demo [--project P] [--url URL]` | Run a 10-seed simulated comparison. Without a sign-in nothing is stored; signed in, it runs in `runlab-demo`. |
 | `runlab login [--url URL] [--no-browser] [--rotate]` | Sign in with GitHub and save a key; `--rotate` replaces this machine's key immediately. |
 | `runlab whoami [--url URL] [--keys]` | Show your signed-in identity; `--keys` lists live keys (`*` = this machine). |
 | `runlab logout [--key ID \| --all]` | Sign out here, revoke one key (`--key ID`), or revoke all keys and web sessions (`--all`). |
-| `runlab import SOURCE --project P --metric M [--dry-run] [--arm KEY] [--include-unfinished] [--json]` | Send runs from `wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT` (`--tracking-uri URI`), or a `.csv` file, read on this machine. |
+| `runlab import SOURCE --project P --metric M [--dry-run] [--arm KEY] [--include-unfinished] [--compare A B] [--better auto\|higher\|lower] [--json]` | Send runs from `wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT` (`--tracking-uri URI`), or a `.csv` file, read on this machine. `--compare` ends with the verdict on A vs B. |
+| `runlab plan --project P --a A --b B --metric M --hypothesis H --n-max N [--stopping msprt\|fixed] [--amend REASON] [--json]` | Plan a comparison before its seeds run. Also `--n-min`, `--better`, `--alpha`, `--scale`, `--rope`, `--margin-pct`, `--test`, `--history`. |
+| `runlab compare --project P --a A --b B --metric M [--better auto\|higher\|lower] [--alpha ALPHA] [--margin D] [--margin-pct P] [--json]` | The verdict on A vs B. |
+| `runlab report --project P [--arm ARM] [--metric METRIC] [--q Q] [--json]` | Which claims may be quoted, across every comparison in the project. |
 | `runlab format SOURCE --project P [--metric M] [--arm KEY] [--tracking-uri URI] [--include-unfinished] [-o FILE]` | Write `wandb://`, `mlflow://`, `lmeval:DIR`, `inspect:LOGS` (or `.eval`), or `.csv` runs to a sealed `runlab.format/v1` JSONL file offline (no sign-in). |
 | `runlab doctor [--online]` | Check Python, client version, available integrations and credentials locally. Add `--online` to verify sign-in. |
 | `runlab record --project P --arm A --seed 0 --metric acc=0.91` | Record one seed. Repeat `--metric` for more values. |
@@ -426,17 +444,21 @@ Use `--json` with `record`, `history` or `doctor` for machine-readable output.
 [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json) (`request()`
 calls any operation directly).
 
+Replies are plain dicts with types: `runlab_client.replies` holds one `TypedDict` per reply and
+verdicts are a `Literal`, so an editor or type checker knows every key. A misspelled option raises
+`TypeError` before anything is sent.
+
 | `RunLab` method | Returns / notes |
 |---|---|
 | `me()` | `name`, `role` |
-| `plan(project, a, b, metric, hypothesis, n_max, **options)` | `plan`, `power_check`, `text` (options: `better`, `alpha`, `n_min`, `stopping`, `scale`, `rope`, `margin_pct`, `amend`) |
+| `plan(project, a, b, metric, hypothesis, n_max, *, ...)` | `plan`, `power_check`, `text` (options: `better`, `alpha`, `n_min`, `stopping`, `scale`, `rope`, `margin_pct`, `amend`, `test`, `history`) |
 | `result(project, arm, *, seed=None, params=None, **metrics)` | `stored`, `already` (one `RESULT:` line per metric) |
 | `record(project, results)` | `stored`, `already` (string or list of `RESULT:` lines) |
 | `import_from(source, project, metrics, *, arm=None, tracking_uri="", include_unfinished=False, dry_run=False, include_params=None, exclude_params=None)` | Reads W&B, MLflow, or CSV here and sends the runs: `runs`, `added`, `skipped`, `unfinished`, `next` |
 | `import_runs(project, rows, metrics, *, experiment="experiment", seed="seed", source=None)` | Stores a run table you already hold (up to 10,000 rows / 2 MiB a call): `added`, `skipped`, `diverged` |
 | `sanity(log, *, metric=None, classes=None, val_metric=None, train_metric=None, shuffled_log=None, baseline=None, code=None, overfit=None)` | Checks one short run's printed log: `ok`, and `checks` with a `pass`, `warn` or `fail` each |
-| `compare(project, a, b, metric, **options)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `p_better`, `bayes`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `better`, `alpha`, `margin`, `margin_pct`) |
-| `compare_evals(project, a, b, **options)` | Item-level paired eval verdict (`a`, `b`: lists of item dicts or platform records): `verdict`, `rows`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `source` = `items`/`braintrust`/`langfuse`/`langsmith`, `better`, `alpha`, `metrics`, `over`) |
+| `compare(project, a, b, metric, *, ...)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `p_better`, `bayes`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `better`, `alpha`, `margin`, `margin_pct`) |
+| `compare_evals(project, a, b, *, ...)` | Item-level paired eval verdict (`a`, `b`: lists of item dicts or platform records): `verdict`, `rows`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `source` = `items`/`braintrust`/`langfuse`/`langsmith`, `better`, `alpha`, `metrics`, `over`) |
 | `report(project, *, arm="", metric="", q=0.05)` | `claims`, counts per status, `text` |
 | `verdicts(project="", limit=50, recheck=False)` | `verdicts`, `stale`, and `recheck` when requested |
 | `verdict(verdict_id)` | Full verdict: `seeds`, `check`, `now` |
@@ -484,7 +506,7 @@ and 429/502/503/504, respecting `Retry-After` (up to 60 s) or backing off 0.5, 1
 [semantic versioning](https://semver.org/): minor releases (`0.4 → 0.5`) may include breaking
 changes (listed first in
 [CHANGELOG.md](https://github.com/omer-nachman/runlab-python/blob/main/CHANGELOG.md)); patch
-releases never do. Pin `runlab-client~=0.4.16` to take fixes only.
+releases never do. Pin `runlab-client~=0.5.0` to take fixes only.
 
 1.0 ships once all of these hold: no breaking API or CLI changes for 8 weeks, RunLab uptime
 ≥ 99.5% over 30 days, and every remaining [known limit](#known-limits) is fixed or flagged in
@@ -506,7 +528,7 @@ uses the log scale by default; the raw-scale limits below still apply when `scal
 
 | Case (on raw scale) | What goes wrong | Measured (target) | How to avoid it |
 |---|---|---|---|
-| Skewed per-seed diffs in `compare` (`scale="raw"`) | Too many false wins; 95% CI too narrow | false wins 0.12–0.18 (0.05); CI coverage 0.82–0.88 (0.95) | Use `scale="auto"` (default: log for latency/time/cost/perplexity/memory/throughput), or pass `scale="log"` / `scale="rank"` on `plan()`. |
+| Skewed per-seed diffs in `compare` (`scale="raw"`) | Too many false wins; 95% CI too narrow | false wins 0.12–0.18 (0.05); CI coverage 0.82–0.88 (0.95) | Use `scale="auto"` (default: log for latency/time/cost/perplexity/memory/throughput), or pass `scale="log"` / `scale="rank"` / `test="calibrated"` on `plan()`. With at least 5 skewed earlier pairs that share no arm in the project, a plan picks `calibrated` itself. |
 | Skewed per-seed diffs in a sequential study (`scale="raw"`) | Stops early on false wins; stopping interval too narrow | false wins 0.15 / 0.21 at 10 / 30 seeds (0.05); coverage 0.79–0.93 (0.95) | Plan on the log scale (default for the names above, or `scale="log"`): simulated false wins 0.007 at equal geometric means; 20%-faster arm found in 81% of studies. |
 | Skewed per-seed diffs with unit `margin` (equivalence) | Calls arms equivalent too often when true gain equals margin | false equivalence 0.15–0.23 (0.05) | Use `margin_pct=5` (log-ratio equivalence; simulated false equivalence 0.047–0.052 at 3–30 seeds), or `plan(..., scale="rank", rope=M)` for median equivalence (false equivalence ≤ 0.046; needs ~30 seeds). A `log`/`logit` plan with a unit `margin` still uses raw values and warns `MSC003`. |
 

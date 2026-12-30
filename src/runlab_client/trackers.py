@@ -35,7 +35,7 @@ import math
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .openformat import SECRET_PARAM, _whole, mask, redact
 
@@ -436,7 +436,7 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
     arms: set[str] = set()
     folded = 0
     for group, part in calls:
-        out = rl.import_runs(project, part, group, source=kind)
+        out = cast("dict[str, Any]", rl.import_runs(project, part, group, source=kind))
         for k in ("runs", "added", "skipped", "diverged", "unreadable"):
             total[k] += int(out.get(k) or 0)
         folded += int(out.get("history_rows") or 0)
@@ -504,7 +504,12 @@ def add_parser(sub: Any) -> None:
                         help="keep only these extra parameters (repeatable)")
     params.add_argument("--exclude-param", action="append", metavar="KEY",
                         help="omit these extra parameters (repeatable)")
-    im.add_argument("--json", action="store_true", help="print the counts as JSON")
+    im.add_argument("--compare", nargs=2, metavar=("A", "B"), help="then judge arm A against "
+                    "baseline B on each metric, over the seeds they share")
+    im.add_argument("--better", choices=("auto", "higher", "lower"), help="with --compare: which "
+                    "way is better (auto: from the metric's name)")
+    im.add_argument("--json", action="store_true", help="print the counts (and, with --compare, "
+                    "the verdicts) as JSON")
     im.add_argument("--url", help="your RunLab URL (default: env RUNLAB_URL, else the one you "
                     "logged in to)")
     im.add_argument("--token", help="your API token (default: env RUNLAB_TOKEN, else the key "
@@ -512,10 +517,17 @@ def add_parser(sub: Any) -> None:
 
 
 def run(args: Any) -> int:
-    from . import RunLab, RunLabError
+    from . import RunLab, RunLabError, commands
 
+    code, judged = 0, []
     try:
-        out = RunLab(args.url, args.token).import_from(
+        if args.better and not args.compare:
+            raise ValueError("--better needs --compare A B")
+        if args.dry_run and args.compare:
+            raise ValueError("--dry-run sends nothing, so --compare has nothing to judge: "
+                             "drop one of them")
+        rl = RunLab(args.url, args.token)
+        out = rl.import_from(
             args.source, args.project, args.metric, arm=args.arm,
             tracking_uri=args.tracking_uri, include_unfinished=args.include_unfinished,
             dry_run=args.dry_run, include_params=args.include_param,
@@ -526,6 +538,21 @@ def run(args: Any) -> int:
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(out, sort_keys=True) if args.json or args.dry_run
-          else "\n".join(summary(out, args.source)))
-    return 0
+    if args.dry_run:
+        print(json.dumps(out, sort_keys=True))
+        return 0
+    if not args.json:
+        print("\n".join(summary(out, args.source)))
+    a, b = args.compare or ("", "")
+    for metric in out["metrics"] if args.compare else ():
+        try:
+            judged.append(rl.compare(args.project, a, b, metric, better=args.better))
+        except RunLabError as exc:               # the import is stored: say what did not judge
+            print(f"error: {metric}: {exc}", file=sys.stderr)
+            code = 1
+            continue
+        if not args.json:
+            print("\n" + commands.text(judged[-1]))
+    if args.json:
+        print(json.dumps({**out, "comparisons": judged} if args.compare else out, sort_keys=True))
+    return code
