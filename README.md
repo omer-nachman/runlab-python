@@ -500,6 +500,11 @@ and 429/502/503/504, respecting `Retry-After` (up to 60 s) or backing off 0.5, 1
 `unlink`, `start_study`, `start_worker_study`, `file_request`, `register_request` and
 `start_request` are never retried.
 
+If a `runlab` command stops on a bug, `RUNLAB_CRASH_REPORTS=1` sends a crash report to your
+RunLab URL. It holds the error's type, line numbers in runlab-client, the command's name, and
+the client, Python and OS versions, and never the error's message, your code, paths, arguments,
+data or key. It is off by default, and the command prints where the report went.
+
 ## Versioning and 1.0
 
 `runlab-client` is in **public preview (0.x)** and follows

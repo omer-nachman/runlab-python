@@ -117,7 +117,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Project", "RunLab", "RunLabError", "config_dir",
            "login", "result_line", "saved_login"]
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -987,14 +987,18 @@ def _base(url: str) -> str:
     return url.strip().rstrip("/")
 
 
+class _BadURL(ValueError):
+    """The URL given to RunLab cannot be used: `main` prints it as `error: ...`."""
+
+
 def _checked(url: str) -> str:
     """`url` without its trailing slash, if it is http(s)://<host> with no credentials in it."""
     base = _base(url)
     parts = urllib.parse.urlsplit(base)
     if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("url must be http:// or https://<host>")
+        raise _BadURL("url must be http:// or https://<host>")
     if parts.username or parts.password:
-        raise ValueError("pass the token as token=, not inside the url")
+        raise _BadURL("pass the token as token=, not inside the url")
     return base
 
 
@@ -1559,6 +1563,23 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     trackers.add_parser(sub)
     openformat.add_parser(sub)
     args = ap.parse_args(argv)
+    try:
+        return _run(ap, args)
+    except _BadURL as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except (RunLabError, OSError):          # RunLab's answer or this machine, not a bug
+        raise
+    except Exception as exc:
+        from . import crashreport
+
+        crashreport.offer(exc, args.command, getattr(args, "url", None))
+        raise
+
+
+def _run(ap: Any, args: Any) -> int:
+    from . import claims, commands, openformat, trackers, verdict
+
     if args.command in ("record", "history", "doctor"):
         return _run_workflow(args)
     if args.command == "verdict":

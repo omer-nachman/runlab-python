@@ -4,6 +4,17 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.5.2 (2026-12-31)
+
+### Added
+- Opt-in crash reports: with `RUNLAB_CRASH_REPORTS=1`, a `runlab` command that stops on a bug
+  sends the error's type, line numbers in runlab-client, the command's name and versions to your
+  RunLab URL. No message, code, path, argument or data is sent. Off by default.
+
+### Fixed
+- `runlab whoami` and `runlab unlink` with a URL that is not `http(s)://<host>` print
+  `error: ...` and exit with 2, like the other commands, instead of a traceback.
+
 ## 0.5.1 (2026-12-31)
 
 ### Fixed
