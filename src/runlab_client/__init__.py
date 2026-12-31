@@ -117,7 +117,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Project", "RunLab", "RunLabError", "config_dir",
            "login", "result_line", "saved_login"]
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 DEFAULT_URL = "https://runlab.tools"
 

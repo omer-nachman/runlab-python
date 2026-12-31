@@ -123,10 +123,30 @@ def mask(key: Any, value: Any) -> Any:
     return redact(value) if isinstance(value, str) else value
 
 
+def _spell(char: str) -> str:
+    """One non-ASCII letter for a key: accents dropped (`é`), Greek by name (`β` -> `beta`), any
+    other script by code point (`模` -> `u6a21`)."""
+    simple = unicodedata.normalize("NFKC", char)
+    if simple.isascii():
+        return simple
+    words = unicodedata.name(simple, "").split(" WITH ")[0].split() if len(simple) == 1 else []
+    if words[3:4] == ["FINAL"] and words[0] == "GREEK":
+        del words[3]
+    if len(words) != 4 or words[1] not in ("SMALL", "CAPITAL") or words[2] != "LETTER":
+        return f"u{ord(char):04x}"
+    script, case, _, sound = words
+    if script not in ("LATIN", "GREEK") or (script == "LATIN" and len(sound) > 1):
+        return f"u{ord(char):04x}"
+    sound = "LAMBDA" if sound == "LAMDA" else sound
+    return sound.lower() if case == "SMALL" else sound.capitalize()
+
+
 def arm_name(text: Any) -> str:
     """An arm, metric or experiment name as RunLab keys it: letters, digits, `_`, `.` and `-`,
     starting with a letter (`8bit` -> `r_8bit`)."""
-    clean = _UNSAFE.sub("_", str(text)).strip("_.-")
+    spelt = [_spell(c) if ord(c) > 127 and (c.isalnum() or unicodedata.category(c).startswith("M")) else c
+             for c in unicodedata.normalize("NFC", str(text))]
+    clean = _UNSAFE.sub("_", "".join(spelt)).strip("_.-")
     if not clean:
         return "run"
     return clean if clean[0].isalpha() else f"r_{clean}"

@@ -2,7 +2,7 @@
   "mcpServers": {
     "runlab": {
       "command": "uvx",
-      "args": ["--from", "runlab-client[mcp]>=0.5.0", "runlab-client", "mcp"]
+      "args": ["--from", "runlab-client[mcp]>=0.5.1", "runlab-client", "mcp"]
     }
   }
 }

@@ -4,6 +4,14 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.5.1 (2026-12-31)
+
+### Fixed
+- Arm names written in non-Latin alphabets keep separate keys. In 0.5.0, `基线` and `新方法` both
+  became `run`. Accented letters now keep their base letter (`é` becomes `e`), Greek letters are
+  spelled out (`β` becomes `beta`), and other letters become codes (`模` becomes `u6a21`). Names
+  with such letters therefore have different keys than in 0.5.0; other names keep theirs.
+
 ## 0.5.0 (2026-12-30)
 
 ### Changed
