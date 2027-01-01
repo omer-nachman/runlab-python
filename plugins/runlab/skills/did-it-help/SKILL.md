@@ -9,8 +9,9 @@ One run per arm cannot tell a gain from seed noise. Use the `runlab` MCP tools:
 
 1. **Sign in** if a tool asks for it: call `login`, show the user the link and the code, and call
    it again once they have approved. Never approve for them.
-2. **Look first:** `evidence` lists past studies of the same change. A replicated answer may be
-   enough.
+2. **Look first:** `open_work` lists what is already started. If this comparison is there, do its
+   next step instead of planning it again. `evidence` lists past studies of the same change;
+   a replicated answer may be enough.
 3. **Plan before any seed runs:** `plan_study` with `a` = the change, `b` = the baseline, the
    metric, a hypothesis and the number of seeds.
 4. **Check one short run:** pass its log to `sanity`. Fix what fails before you pay for the rest.

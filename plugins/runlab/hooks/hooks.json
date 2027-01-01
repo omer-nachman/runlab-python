@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uvx --from 'runlab-client>=0.6.2' runlab-client open-work --hook",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

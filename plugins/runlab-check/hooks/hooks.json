@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx --from 'runlab-client>=0.6.1' runlab-client check-claims",
+            "command": "uvx --from 'runlab-client>=0.6.2' runlab-client check-claims",
             "timeout": 30
           }
         ]

@@ -4826,6 +4826,108 @@
         }
       }
     },
+    "/api/v1/research/open": {
+      "get": {
+        "operationId": "listOpenWork",
+        "tags": [
+          "studies"
+        ],
+        "summary": "List unfinished work",
+        "description": "What was started and not finished: plans without a verdict, running seed studies and open\nresearch requests, each with its next step. Comparisons that need only a verdict come\nfirst, then the latest active. A comparison is listed once. Only seed counts are shown,\nnever the effect so far.\n\nRole: viewer or above.",
+        "x-runlab-role": "viewer",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "query",
+            "required": false,
+            "description": "Only this project.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "At most this many (1-100).",
+            "schema": {
+              "type": "integer",
+              "default": 20,
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "total"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpenWorkItem"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "How many there are, past `limit` too."
+                    }
+                  }
+                },
+                "example": {
+                  "items": [
+                    {
+                      "kind": "plan",
+                      "id": "",
+                      "state": "seeds_missing",
+                      "project": "resnet-aug",
+                      "a": "mixup",
+                      "b": "baseline",
+                      "metric": "acc",
+                      "next": "run up to 6 more seeds of both arms, record each result, and compare after each: the plan allows stopping early",
+                      "last_at": 1764000000.0,
+                      "idle_days": 2.0,
+                      "seeds": 4,
+                      "n_max": 10,
+                      "text": "mixup vs baseline on acc (project resnet-aug): plan, 4 of 10 seeds in, last activity 2 days ago. Next: run up to 6 more seeds of both arms, record each result, and compare after each: the plan allows stopping early."
+                    }
+                  ],
+                  "total": 1
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad input; `error` says what is wrong.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or bad token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/research/studies/{key}": {
       "get": {
         "operationId": "getStudy",
@@ -7072,6 +7174,96 @@
           "detail": {
             "type": "string",
             "description": "Why it failed or was refused; empty otherwise."
+          }
+        }
+      },
+      "OpenWorkItem": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "state",
+          "project",
+          "a",
+          "b",
+          "metric",
+          "next",
+          "last_at",
+          "idle_days",
+          "seeds",
+          "n_max",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "study",
+              "request"
+            ],
+            "description": "`plan`: a registered plan without a verdict; `study`: a seed study that is running; `request`: a research request that is not delivered yet."
+          },
+          "id": {
+            "type": "string",
+            "description": "The study id (`st_...`) or request id (`req_...`); empty for a plan."
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "seeds_missing",
+              "not_started",
+              "running",
+              "quoted",
+              "registered",
+              "queued"
+            ],
+            "description": "Of a plan: `ready` (every planned seed of both arms is in, so only the verdict is\nmissing), `seeds_missing`, or `not_started` (no seed has both arms yet). A study is\n`running`. Of a request: its own state.\n"
+          },
+          "project": {
+            "type": "string"
+          },
+          "a": {
+            "type": "string",
+            "description": "The arm with the change."
+          },
+          "b": {
+            "type": "string",
+            "description": "The baseline arm."
+          },
+          "metric": {
+            "type": "string"
+          },
+          "next": {
+            "type": "string",
+            "description": "What to do next, in words."
+          },
+          "last_at": {
+            "type": "number",
+            "description": "Unix seconds of the last activity."
+          },
+          "idle_days": {
+            "type": "number",
+            "description": "Days since then."
+          },
+          "seeds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Planned seeds that both arms have a result for; null without a plan."
+          },
+          "n_max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Most seeds per arm (from the plan); null without a plan."
+          },
+          "text": {
+            "type": "string",
+            "description": "The row in one line: arms, metric, project, progress and the next step."
           }
         }
       },

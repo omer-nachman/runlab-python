@@ -18,7 +18,7 @@
 - [README, Coding agents & MCP](https://github.com/omer-nachman/runlab-python/blob/main/README.md#coding-agents--mcp): the plugin for Claude Code and Codex (`runlab@runlab`), or `runlab-client mcp` stdio tools (`pip install -U 'runlab-client[mcp]'`)
 - [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md): rules for coding agents running the plan → record/import → compare → report loop (offline: `runlab-client guide`)
 - [API reference (HTML)](https://omer-nachman.github.io/runlab-python/api.html): rendered OpenAPI documentation
-- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 32 operations under `/api/v1` (plans, training sanity checks, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, the evidence graph, reports, studies, research requests, repo links), bearer-token auth
+- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 33 operations under `/api/v1` (plans, training sanity checks, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, the evidence graph, reports, studies, research requests, repo links), bearer-token auth
 
 ## Examples
 
@@ -30,6 +30,7 @@
 - [Client (`__init__.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/__init__.py): `RunLab` HTTP client, login flow, `runlab worker`, and CLI
 - [Tracker import (`trackers.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/trackers.py): `runlab import` for W&B, MLflow, and CSV files
 - [Commands (`commands.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/commands.py): `runlab plan`, `runlab compare`, `runlab report`
+- [Unfinished work (`openwork.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/openwork.py): `runlab open-work`, and the session-start hook of the plugin
 - [Reply types (`replies.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/replies.py): `TypedDict`s of every reply; verdicts are `Literal`s
 - [Open-format export (`openformat.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/openformat.py): `runlab format` and `emit()` for W&B, MLflow, CSV, lm-eval, and Inspect AI (`runlab.format/v1`, offline)
 - [PR check (`verdict.py`)](https://github.com/omer-nachman/runlab-python/blob/main/src/runlab_client/verdict.py): `runlab verdict` spec loader, comparison runner, and GitHub check poster

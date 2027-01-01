@@ -443,6 +443,7 @@ Use `--json` with `record`, `history` or `doctor` for machine-readable output. A
 | `runlab record --project P --arm A --seed 0 --metric acc=0.91` | Record one seed. Repeat `--metric` for more values. |
 | `runlab record --project P --file train.log` | Send only `RESULT:` lines. Use `--file -` for standard input. |
 | `runlab history [--project P] [--limit 50] [--recheck]` | Show recent verdicts of every project, or of one; `--limit` can be any number. Recheck to flag stale results. |
+| `runlab open-work [--project P] [--limit 20] [--json]` | List plans without a verdict, running studies and open requests, each with its next step. |
 | `runlab worker --cmd CMD (--study ID \| --project P --a A --b B --metric M --max-usd USD --usd-per-hour USD) [--param K=V] [--arm-param ARM:K=V] [--worker NAME] [--timeout S] [--lease-s S] [--cwd DIR]` | Run a sequential study's seed pairs on this machine. |
 | `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record results, compare spec arms, and pass or fail a PR check. |
 | `runlab link [owner/name] [--project P]... [--replace]` | Link a repository to your projects for the GitHub App's check; with none, list your links. |
@@ -450,6 +451,7 @@ Use `--json` with `record`, `history` or `doctor` for machine-readable output. A
 | `runlab-client mcp [--url URL] [--read-only]` | Serve RunLab's verdict tools over MCP (stdio); needs `runlab-client[mcp]`. |
 | `runlab-client guide` | Print the guide for coding agents (this version's AGENTS.md), offline. |
 | `runlab-client check-claims` | Stop hook for Claude Code and Codex: asks the agent once to test a claimed gain or say it is untested; offline. |
+| `runlab-client open-work --hook` | SessionStart hook for Claude Code and Codex: tells the agent what is unfinished; silent when signed out, offline or nothing is open. |
 | `runlab --version` | Print the installed version. |
 
 ### Python client
@@ -491,6 +493,7 @@ verdicts are a `Literal`, so an editor or type checker knows every key. A misspe
 | `work(study_id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |
 | `start_study(project, command, a, b, metric, max_usd, *, params=None, arm_params=None)` | Hosted study |
 | `study(study_id)`, `studies(project="", limit=50, *, before=None)`, `wait_study(study_id, timeout=86400, poll_s=30)` | One study, list of studies, or poll until ended |
+| `open_work(project="", limit=20)` | `items` (plans without a verdict, running studies, open requests; each with `state`, `seeds` of `n_max`, `next`, `text`) and `total` |
 | `ask(project, change, baseline, metric, max_usd, hours_per_run, *, cmd=None, anyway=False, timeout=86400, poll_s=30, log=None, **options)` | File, register, start and wait in one call (`**options`: `file_request` kwargs); returns the ended request (`decided` or `declined`) |
 | `file_request(project, change, baseline, metric, max_usd, hours_per_run, *, command=None, cmd=None, usd_per_hour=None, effect=None, sd=None, alpha=None, hypothesis=None, template=None)` | The request in state `quoted`, with its `quote` |
 | `register_request(request_id, *, anyway=False)`, `start_request(request_id, *, worker=False, params=None, arm_params=None)` | The request (`registered` or `declined`); `request` and `study` |

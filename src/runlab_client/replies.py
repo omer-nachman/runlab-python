@@ -20,11 +20,11 @@ __all__ = [
     "EvidenceHistoryFlipsItem", "EvidenceLabel", "EvidenceNext", "EvidenceNextRow",
     "EvidencePage", "EvidencePageGroupsItem", "EvidencePageGroupsItemPooled",
     "EvidencePageSuggest", "EvidencePrior", "EvidencePriorQuestion", "EvidenceRecord",
-    "EvidenceRecordCost", "EvidenceRecordEffect", "EvidenceTrust", "Imported", "Me",
-    "PlanReply", "PlanReplyPlan", "PlanReplyPlanStopping", "PlanReplyPowerCheck", "Recorded",
-    "Report", "ReportClaimsItem", "RepositoryLink", "RepositoryLinks",
-    "RepositoryLinksLinksItem", "RequestList", "RequestListRequestsItem", "RequestStarted",
-    "RequestTemplates", "RequestTemplatesTemplatesValue", "ResearchRequest",
+    "EvidenceRecordCost", "EvidenceRecordEffect", "EvidenceTrust", "Imported", "Me", "OpenWork",
+    "OpenWorkItem", "PlanReply", "PlanReplyPlan", "PlanReplyPlanStopping",
+    "PlanReplyPowerCheck", "Recorded", "Report", "ReportClaimsItem", "RepositoryLink",
+    "RepositoryLinks", "RepositoryLinksLinksItem", "RequestList", "RequestListRequestsItem",
+    "RequestStarted", "RequestTemplates", "RequestTemplatesTemplatesValue", "ResearchRequest",
     "ResearchRequestDecision", "ResearchRequestHistoryItem", "ResearchRequestPlan",
     "ResearchRequestQuote", "ResearchRequestRequest", "SanityReport", "SanityReportChecksItem",
     "Study", "StudyList", "StudyWork", "StudyWorkPair", "Trust", "Unlinked", "Verdict",
@@ -635,6 +635,27 @@ class _StudyWork(TypedDict):
 
 class StudyWork(_StudyWork, total=False):
     retry_after_s: float
+
+
+class OpenWorkItem(TypedDict):
+    kind: Literal["plan", "study", "request"]
+    id: str
+    state: Literal["ready", "seeds_missing", "not_started", "running", "quoted", "registered", "queued"]
+    project: str
+    a: str
+    b: str
+    metric: str
+    next: str
+    last_at: float
+    idle_days: float
+    seeds: int | None
+    n_max: int | None
+    text: str
+
+
+class OpenWork(TypedDict):
+    items: list[OpenWorkItem]
+    total: int
 
 
 class _ResearchRequestRequest(TypedDict):

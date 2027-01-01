@@ -6,7 +6,7 @@
     {
       "name": "runlab",
       "source": "./plugins/runlab",
-      "description": "Test whether a change to a model, data, recipe or prompt helped: a short skill and RunLab's MCP tools."
+      "description": "Test whether a change to a model, data, recipe or prompt helped: a short skill, RunLab's MCP tools, and a list of unfinished comparisons as a session starts."
     },
     {
       "name": "runlab-check",

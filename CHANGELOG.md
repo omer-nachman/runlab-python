@@ -4,6 +4,16 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.6.2 (2027-01-01)
+
+### Added
+- `runlab open-work`, `RunLab.open_work()` and the MCP tool `open_work` list what was started and
+  not finished: plans without a verdict, running studies and open research requests, each with its
+  next step.
+- The plugin `runlab` for Claude Code and Codex shows that list to the agent as a session starts,
+  so that it goes on with a comparison instead of planning it again. Signed out, offline or with
+  nothing open, it adds nothing. In Codex, approve the hook with `/hooks` first.
+
 ## 0.6.1 (2027-01-01)
 
 ### Added

@@ -44,7 +44,8 @@ LINK_WAIT_S = 60                 # longest wait for RunLab to hand out a sign-in
 GUIDE_READ = (
     "RunLab says whether a change (arm a) beat its baseline (arm b) on a metric, from the "
     "seeds recorded for both. Read past verdicts with research_verdicts and get_verdict, "
-    "running or finished seed studies with study_status, and before you write results up, "
+    "running or finished seed studies with study_status, what is started and unfinished with "
+    "open_work (go on with it instead of planning it again), and before you write results up, "
     "report: which verdicts may be quoted and which not, and why. A verdict's safe_claim is "
     "the sentence to write, do_not_claim what it does not support, next_step what to do now. "
     "evidence says what past studies found: look before you plan one. sanity checks one "
@@ -236,6 +237,11 @@ class Tools:
         if study_id:
             return _plain(self.rl.study(study_id))
         return {"studies": self.rl.studies(project, limit)}
+
+    def open_work(self, project: AnyProject = "", limit: Limit = 20) -> dict[str, Any]:
+        """What was started and not finished: plans without a verdict, running studies, open
+        requests, each with its next step. Look here before planning a study."""
+        return _plain(self.rl.open_work(project, limit))
 
     def sanity(self, log: Annotated[str, Field(min_length=1, max_length=1_000_000, description=(
             "One short run's printed output, a metric per line or step: 'step 10 loss 0.52 "
@@ -582,8 +588,8 @@ def ask_user(r: dict[str, Any]) -> str:
             f"start_request with approved_usd={cap:g}.")
 
 
-READ = ("whoami", "research_verdicts", "get_verdict", "report", "study_status", "sanity",
-        "evidence", "request_status")
+READ = ("whoami", "research_verdicts", "get_verdict", "report", "study_status", "open_work",
+        "sanity", "evidence", "request_status")
 SIGN_IN = ("login",)             # served with --read-only too: reading needs a sign-in
 WRITE = ("plan_study", "record_results", "import_runs", "import_from", "compare",
          "compare_evals", "start_worker_study", "file_request", "start_request")
@@ -609,7 +615,8 @@ def did_it_help(change: str = "", baseline: str = "", metric: str = "",
 returns, and call login again once I have approved.
 2. If runs of both arms already exist (W&B, MLflow, a CSV file, a results table), store \
 them with import_from or import_runs, then compare. If the verdict decides, skip to step 6.
-3. Otherwise call evidence for what past studies found: a replicated answer may be enough. \
+3. Otherwise call open_work: if this comparison is already planned, go on with it. If not, \
+call evidence for what past studies found: a replicated answer may be enough. \
 Then call plan_study before any seed runs: the hypothesis, n_max (start at 5 or more \
 seeds per arm and follow the power check it returns), stopping msprt. Run one short run \
 first and pass its output to sanity: fix whatever fails before you spend seeds.

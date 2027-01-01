@@ -1,7 +1,7 @@
 {
   "name": "runlab",
-  "version": "0.6.1",
-  "description": "Test whether a change to a model, data, recipe or prompt helped: a short skill and RunLab's MCP tools.",
+  "version": "0.6.2",
+  "description": "Test whether a change to a model, data, recipe or prompt helped: a short skill, RunLab's MCP tools, and a list of unfinished comparisons as a session starts.",
   "author": {"name": "omer-nachman"},
   "homepage": "https://github.com/omer-nachman/runlab-python",
   "repository": "https://github.com/omer-nachman/runlab-python",

@@ -26,11 +26,13 @@ this page as it was when the installed version was released (offline, no sign-in
   [uv](https://docs.astral.sh/uv/), so nothing else to install:
   `claude plugin marketplace add omer-nachman/runlab-python`, then
   `claude plugin install runlab@runlab`; in Codex `codex plugin marketplace add
-  omer-nachman/runlab-python`, then `codex plugin add runlab@runlab`.
+  omer-nachman/runlab-python`, then `codex plugin add runlab@runlab`. As a session starts, a hook
+  lists the user's unfinished comparisons (in Codex, approve it with `/hooks`).
 - **MCP without the plugin:** `pip install -U 'runlab-client[mcp]'`, then register
   `runlab-client mcp` as a stdio MCP command (e.g. `claude mcp add runlab -- runlab-client mcp`).
-- **MCP tools**, by step of the loop below: `login`, `whoami`; `evidence` (what past studies
-  found; `questions` asks about up to 100 methods at once); `plan_study`; `sanity` (one short run's log, before you pay for its seeds);
+- **MCP tools**, by step of the loop below: `login`, `whoami`; `open_work` (what is started
+  and unfinished); `evidence` (what past studies found; `questions` asks about up to 100
+  methods at once); `plan_study`; `sanity` (one short run's log, before you pay for its seeds);
   `record_results`, `import_runs`, `import_from`, or `start_worker_study` and `study_status`;
   `compare`, `compare_evals`; `research_verdicts`, `get_verdict`, `report`; and `file_request`,
   `start_request`, `request_status` for a study under a dollar cap. The prompt `did_it_help`
@@ -38,8 +40,9 @@ this page as it was when the installed version was released (offline, no sign-in
 
 ## The loop
 
-1. **Plan before any seed runs.** Look at past studies first (`evidence`): a replicated answer may
-   be enough. Then call `plan(project=..., a=..., b=..., metric=..., hypothesis=..., n_max=N)`. `a`
+1. **Plan before any seed runs.** Call `open_work()` first (`runlab open-work` in a shell): if this
+   comparison is already started, do its `next` step instead of planning it again. Then look at
+   past studies (`evidence`): a replicated answer may be enough. Then call `plan(project=..., a=..., b=..., metric=..., hypothesis=..., n_max=N)`. `a`
    is the change, `b` is the baseline. The default `stopping="msprt"` lets a worker or a study stop
    as soon as the evidence decides; `stopping="fixed"` always runs all N seeds. The default
    `scale="auto"` uses `log` for latency/cost/perplexity/memory/throughput metrics and `raw`
@@ -103,6 +106,6 @@ this page as it was when the installed version was released (offline, no sign-in
 ## Reference
 
 - [README.md](https://github.com/omer-nachman/runlab-python/blob/main/README.md): full guide, verdicts, CLI, and Python client reference.
-- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (32 operations under `/api/v1`).
+- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (33 operations under `/api/v1`).
 - [examples/quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): the full loop in Python.
 - [examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the loop over HTTP.

@@ -17,7 +17,8 @@
     print(v["verdict"], v["text"])
 
 The same from a shell: `runlab plan`, `runlab compare` and `runlab report` (commands.py), each
-with `--json`. Every reply is a plain dict, annotated with its keys (replies.py), so an editor
+with `--json`; `runlab open-work` (openwork.py) lists what you started and did not finish. Every
+reply is a plain dict, annotated with its keys (replies.py), so an editor
 completes them and a type checker finds a misspelled one; a misspelled option raises TypeError.
 
 Seeds on your own machine: `runlab worker` (or `RunLab.run_worker`) runs both arms of each
@@ -47,7 +48,8 @@ Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab-client mcp` s
 as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK. `runlab-client
 guide` prints the agent guide of the installed version, and `runlab-client check-claims`
 (claims.py) is a Stop hook that asks for a test, or for the word "untested", before an agent
-finishes with a claimed gain.
+finishes with a claimed gain; `runlab-client open-work --hook` is a SessionStart hook that tells a
+new session what is still open.
 
 Standard library only, Python 3.10+. Each method is one operation of openapi.json
 (`import_from`: one `import_runs` call per 10,000 rows). Errors raise RunLabError with the
@@ -101,6 +103,7 @@ if TYPE_CHECKING:
         EvidenceRecord,
         Imported,
         Me,
+        OpenWork,
         PlanReply,
         Recorded,
         Report,
@@ -122,7 +125,7 @@ if TYPE_CHECKING:
 __all__ = ["AuthError", "NotFoundError", "Project", "RateLimitError", "RunLab", "RunLabError",
            "ServerError", "UnreachableError", "config_dir", "default_project", "login",
            "result_line", "saved_login"]
-__version__ = "0.6.1"
+__version__ = "0.6.2"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -667,6 +670,12 @@ class RunLab:
     def iter_studies(self, project: str = "", *, page: int = 100) -> Iterator[Study]:
         """Every study, newest first, asking for the next `page` as you go on."""
         return _pages(lambda before: self.studies(project, page, before=before), page)
+
+    def open_work(self, project: str = "", limit: int = 20) -> OpenWork:
+        """What was started and not finished: plans without a verdict, running studies and open
+        research requests, each with its `next` step; those that need only a verdict first."""
+        return cast("OpenWork", self.request("GET", "/research/open", params={
+            "project": project or None, "limit": limit}))
 
     def start_worker_study(self, project: str, a: str, b: str, metric: str, max_usd: float,
                            usd_per_hour: float, *, params: dict[str, Any] | None = None,
@@ -1659,8 +1668,8 @@ def _run_workflow(args: Any) -> int:
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     """`runlab login | whoami | logout | demo | plan | compare | report | record | history |
-    doctor | import | verdict | worker | format | format check | link | unlink | mcp | guide | check-claims`
-    (see the module doc); also installed as `runlab-client`, and run by
+    doctor | import | verdict | worker | format | format check | link | unlink | mcp | guide |
+    check-claims | open-work` (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
     so following it reaches this client and not another `runlab` on PATH."""
@@ -1769,11 +1778,12 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    description="How a coding agent uses RunLab: sign-in, the loop from plan to "
                    "report, and the rules. The text of AGENTS.md for the installed version; "
                    "offline, no sign-in.")
-    from . import claims, commands, openformat, trackers, verdict
+    from . import claims, commands, openformat, openwork, trackers, verdict
 
     _workflow_parsers(sub)
     claims.add_parser(sub)
     commands.add_parser(sub)
+    openwork.add_parser(sub)
     verdict.add_parser(sub)
     trackers.add_parser(sub)
     openformat.add_parser(sub)
@@ -1794,7 +1804,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
 
 
 def _run(ap: Any, args: Any) -> int:
-    from . import claims, commands, openformat, trackers, verdict
+    from . import claims, commands, openformat, openwork, trackers, verdict
 
     if args.command in ("record", "history", "doctor"):
         return _run_workflow(args)
@@ -1802,6 +1812,8 @@ def _run(ap: Any, args: Any) -> int:
         return verdict.run(args)
     if args.command in commands.NAMES:
         return commands.run(args)
+    if args.command == "open-work":
+        return openwork.run(args)
     if args.command == "import":
         return trackers.run(args)
     if args.command == "format":

@@ -21,6 +21,11 @@ codex plugin add runlab@runlab
 
 Then ask as usual: "did mixup help accuracy?"
 
+As a session starts, the plugin tells the agent which of your comparisons are unfinished (a plan
+still missing seeds, a running study, an open request) and the next step of each, so it goes on
+with them instead of planning them again. It is one read with your sign-in: signed out, offline or
+with nothing open, it adds nothing. In Codex, approve the hook with `/hooks` first.
+
 A second, optional plugin, `runlab-check@runlab` (installed the same way), looks at the agent's
 closing message. If it says a metric improved and quotes no verdict, the agent is asked once to
 test the change or say it is untested. The check reads the words only, on your machine, so it can
@@ -38,7 +43,7 @@ claude mcp add runlab -- runlab-client mcp   # Claude Code; other clients: same 
 Other MCP clients (Codex, Cursor, VS Code, …) take the same command, `runlab-client mcp` (identical
 to `runlab mcp`, and safer in MCP configs where `PATH` varies). Each tool makes one API call with
 your sign-in (saved key or `RUNLAB_TOKEN` / `RUNLAB_URL`) and returns compact JSON (at most 60,000
-characters). Pass `--read-only` to expose only the eight read tools and `login`. `runlab-client mcp`
+characters). Pass `--read-only` to expose only the nine read tools and `login`. `runlab-client mcp`
 runs no training commands itself — the agent (or you) runs the seeds or the `worker` command it
 returns; `import_from` only reads runs you already logged, with your own tracker sign-in.
 
@@ -49,6 +54,7 @@ returns; `import_from` only reads runs you already logged, with your own tracker
 | `get_verdict` | read | One verdict in full, with each seed's value per arm. |
 | `report` | read | Which verdicts a write-up may quote after multiple-testing adjustment. |
 | `study_status` | read | One study's state, or the newest studies. |
+| `open_work` | read | What was started and not finished, each with its next step. |
 | `sanity` | read | Checks one short run's log before you pay for its seeds: a flat or diverging loss, a wrong first loss, leakage. |
 | `evidence` | read | What past studies say about a method, the gain and seeds to plan with, or which re-run is worth most. `questions` asks about up to 100 methods in one call. |
 | `request_status` | read | One research request's state, or the newest requests. |
