@@ -517,7 +517,7 @@ def add_parser(sub: Any) -> None:
 
 
 def run(args: Any) -> int:
-    from . import RunLab, RunLabError, commands
+    from . import RunLab, RunLabError, _printable, commands
 
     code, judged = 0, []
     try:
@@ -533,10 +533,10 @@ def run(args: Any) -> int:
             dry_run=args.dry_run, include_params=args.include_param,
             exclude_params=args.exclude_param)
     except RunLabError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 1
     except (ValueError, RuntimeError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 2
     if args.dry_run:
         print(json.dumps(out, sort_keys=True))
@@ -548,7 +548,7 @@ def run(args: Any) -> int:
         try:
             judged.append(rl.compare(args.project, a, b, metric, better=args.better))
         except RunLabError as exc:               # the import is stored: say what did not judge
-            print(f"error: {metric}: {exc}", file=sys.stderr)
+            print(f"error: {metric}: {_printable(exc)}", file=sys.stderr)
             code = 1
             continue
         if not args.json:

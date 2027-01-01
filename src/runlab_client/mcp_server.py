@@ -18,9 +18,12 @@ surface `mcp-client`.
 
 import inspect
 import json
+import os
+import re
 import shlex
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -96,6 +99,50 @@ def compact(obj: Any, limit: int = MAX_CHARS) -> str:
     if len(text) <= limit:
         return text
     return text[:limit] + f'..."[cut at {limit} of {len(text)} characters]"'
+
+
+def _origin(uri: str) -> tuple[str, str, int] | None:
+    """An http(s) URI's (scheme, host, port), or None for any other URI or a bad port."""
+    try:
+        u = urllib.parse.urlsplit(uri)
+        if u.scheme.lower() in ("http", "https") and u.hostname:
+            return (u.scheme.lower(), u.hostname.lower(),
+                    u.port or (443 if u.scheme.lower() == "https" else 80))
+    except ValueError:
+        pass
+    return None
+
+
+def _local_store(uri: str) -> bool:
+    """`uri` names an MLflow store on this machine: a path (`./mlruns`, `/data/mlruns`,
+    `C:\\runs`), or `file:` / `sqlite:` with no host. A bare word (`databricks`) is MLflow's
+    name for a remote store, not a path."""
+    if re.match(r"[A-Za-z]:[\\/]", uri):
+        return True
+    u = urllib.parse.urlsplit(uri)
+    if not u.scheme:          # `//host/share` is a network share (UNC on Windows), not local
+        return not u.netloc and uri.startswith(("/", ".", "~"))
+    return u.scheme.lower() in ("file", "sqlite") and u.netloc in ("", "localhost")
+
+
+def mlflow_uri(uri: str) -> str:
+    """`uri` when import_from may read MLflow there: MLflow's own setting (""), a store on
+    this machine, or the tracking URI MLFLOW_TRACKING_URI names (the same URI, or for
+    http(s) the same scheme, host and port). MLflow's client sends MLFLOW_TRACKING_TOKEN, or
+    its username and password, to whatever URI it is given, so the agent that names one never
+    chooses where they go. Else ValueError, which names neither the variable's value nor the
+    credentials."""
+    env = os.environ.get("MLFLOW_TRACKING_URI", "").strip()
+    if not uri or _local_store(uri) or (env and uri.rstrip("/") == env.rstrip("/")):
+        return uri
+    if env and _origin(uri) is not None and _origin(uri) == _origin(env):
+        return uri
+    raise ValueError(
+        f"tracking_uri {uri[:200]!r} refused: import_from reads MLflow only at the URI "
+        "MLFLOW_TRACKING_URI names or from a store on this machine (./mlruns, "
+        "file:///path, sqlite:///mlflow.db), since MLflow sends your MLflow credentials to the "
+        "URI it is given. To read MLflow elsewhere, set MLFLOW_TRACKING_URI in the environment "
+        "of `runlab-client mcp` and restart it.")
 
 
 def explain(exc: RunLabError) -> str:
@@ -363,7 +410,8 @@ class Tools:
                         "The run setting that names each run's arm (default: the tracker's "
                         "group or run name)"))] = "",
                     tracking_uri: Annotated[str, Field(max_length=2000, description=(
-                        "MLflow's tracking URI (default: MLflow's own setting)"))] = "",
+                        "MLflow's tracking URI: a store on this machine, or the one "
+                        "MLFLOW_TRACKING_URI names (default: MLflow's own setting)"))] = "",
                     include_unfinished: bool = False) -> dict[str, Any]:
         """Runs already logged in W&B, MLflow or a CSV file, read on this machine with your own
         tracker sign-in and stored as import_runs stores them (`runlab import`): pipeline step
@@ -376,7 +424,7 @@ class Tools:
             # the agent picks the path: opening a named pipe waits until something writes to it
             raise ValueError(f"{source}: not a regular file")
         return self.rl.import_from(source, project, metrics, arm=arm or None,
-                                   tracking_uri=tracking_uri,
+                                   tracking_uri=mlflow_uri(tracking_uri),
                                    include_unfinished=include_unfinished)
 
     def compare(self, project: Project, a: ArmName, b: ArmName, metric: ArmName,

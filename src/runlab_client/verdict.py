@@ -47,7 +47,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from . import _NAME, _OPENER, RunLab, RunLabError, __version__
+from . import _NAME, _OPENER, RunLab, RunLabError, __version__, _printable
 
 if TYPE_CHECKING:
     from .replies import Comparison
@@ -543,7 +543,7 @@ def post(ctx: Context, concl: str, head: str, text: str, comment: bool) -> str:
     except GitHubError as exc:
         if exc.status != 403:
             raise
-        print(f"::warning::{CHECK_NAME}: no check run written ({exc}); give the job "
+        print(f"::warning::{CHECK_NAME}: no check run written ({_printable(exc)}); give the job "
               "`permissions: checks: write`", file=sys.stderr)
     if comment and ctx.pr is not None:
         body = f"{MARK}\n{text}"
@@ -566,7 +566,7 @@ def post(ctx: Context, concl: str, head: str, text: str, comment: bool) -> str:
         except GitHubError as exc:
             if exc.status != 403:
                 raise
-            print(f"::warning::{CHECK_NAME}: no comment written ({exc}); give the job "
+            print(f"::warning::{CHECK_NAME}: no comment written ({_printable(exc)}); give the job "
                   "`permissions: pull-requests: write`", file=sys.stderr)
     return url
 
@@ -624,10 +624,10 @@ def run(args: Any, ctx: Context | None = None, rl: RunLab | None = None) -> int:
         url = post(ctx, concl, head, text, any(r.v is not None for r in rows)) \
             if args.post else ""
     except SpecError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return EXIT_ERROR
     except (RunLabError, GitHubError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         if isinstance(exc, RunLabError) and exc.status == 401:
             print("hint: set RUNLAB_TOKEN to a key from `runlab login` (or in GitHub Actions, "
                   "grant `permissions: id-token: write` for keyless sign-in)", file=sys.stderr)

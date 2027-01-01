@@ -89,17 +89,17 @@ def _common(p: Any) -> None:
 
 
 def run(args: Any) -> int:
-    from . import RunLab, RunLabError
+    from . import RunLab, RunLabError, _printable
 
     given = {k: v for k, v in vars(args).items()
              if k not in ("command", "prog", "json", "url", "token")}
     try:
         out: Any = getattr(RunLab(args.url, args.token), args.command)(**given)
     except RunLabError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 1
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 2
     print(json.dumps(out, sort_keys=True) if args.json else text(out))
     return 0

@@ -4,6 +4,23 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.5.3 (2026-12-31)
+
+### Security
+- `runlab-client mcp`: the `import_from` tool reads MLflow only at the tracking URI that
+  `MLFLOW_TRACKING_URI` names or from a store on this machine (`./mlruns`, `file:///...`,
+  `sqlite:///...`), and refuses any other `tracking_uri`. MLflow's client sends your MLflow
+  credentials to the tracking URI it is given, so in 0.4.19 to 0.5.2 a URI the agent chose
+  could receive them. Upgrade if `runlab-client mcp` runs with MLflow credentials in its
+  environment.
+- `runlab login`, `runlab whoami` and every `error:` line (`logout`, `import`, `format`,
+  `verdict`, `worker`, `demo`, `link`, `plan`, `compare`, `report`) print RunLab's words without
+  terminal control characters, as the sign-in prompt has since 0.3.2: an escape sequence in a
+  name or an error message could change what your terminal shows.
+- RunLab's own tokens (starting with `lr_`, `lk_`, `ls_` or `lscim_`) are masked in the files the
+  client writes and in the settings of the runs it imports. Until now only other services' keys,
+  and values under a credential-like name, were masked.
+
 ## 0.5.2 (2026-12-31)
 
 ### Added

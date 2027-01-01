@@ -117,7 +117,7 @@ if TYPE_CHECKING:
 
 __all__ = ["Project", "RunLab", "RunLabError", "config_dir",
            "login", "result_line", "saved_login"]
-__version__ = "0.5.2"
+__version__ = "0.5.3"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -1176,12 +1176,12 @@ def _cmd_login(args: Any) -> int:
     try:
         who = login(args.url, browser=not args.no_browser)
     except RunLabError as exc:
-        print(f"error: {exc.message}", file=sys.stderr)
+        print(f"error: {_printable(exc.message)}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print("stopped: nothing was saved", file=sys.stderr)
         return 130
-    print(f"Logged in as {who['user']}")
+    print(f"Logged in as {_printable(who['user'])}")
     return 0
 
 
@@ -1194,9 +1194,9 @@ def _cmd_whoami(args: Any) -> int:
         me = rl.me()
     except RunLabError as exc:
         hint = f": run `{args.prog} login`" if exc.status == 401 else ""
-        print(f"error: {exc}{hint}", file=sys.stderr)
+        print(f"error: {_printable(exc)}{hint}", file=sys.stderr)
         return 1
-    print(f"{me.get('name')} ({me.get('role')}) at {rl.url}")
+    print(f"{_printable(me.get('name'))} ({_printable(me.get('role'))}) at {rl.url}")
     if getattr(args, "keys", False):
         try:
             print(_keys_text(rl.request("GET", "/me/keys")["keys"], args.prog))
@@ -1224,8 +1224,8 @@ def _cmd_logout(args: Any) -> int:
                   "replaces it", file=sys.stderr)
             return 0
         if exc.status != 401:
-            print(f"error: cannot revoke the key at {url}: {exc.message}. It stays saved: run "
-                  f"`{args.prog} logout` again, or delete {config_dir() / 'token'} to forget it "
+            print(f"error: cannot revoke the key at {url}: {_printable(exc.message)}. It stays "
+                  f"saved: run `{args.prog} logout` again, or delete {config_dir() / 'token'} to forget it "
                   "here only", file=sys.stderr)
             return 1
         how = "the key had already stopped working"
@@ -1262,7 +1262,7 @@ def _cmd_link(args: Any) -> int:
         return 0
     except RunLabError as exc:
         hint = f": run `{args.prog} login`" if exc.status == 401 else ""
-        print(f"error: {exc}{hint}", file=sys.stderr)
+        print(f"error: {_printable(exc)}{hint}", file=sys.stderr)
         return 1
 
 
@@ -1285,7 +1285,7 @@ def _anonymous_demo(rl: RunLab, prog: str) -> int:
     try:
         d = rl.request("GET", "/demo/verdict")
     except RunLabError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         if exc.status in (401, 404):             # a RunLab that has no demo without sign-in
             print(f"`{prog} login`, then `{prog} demo`, runs it in a project of yours.",
                   file=sys.stderr)
@@ -1325,10 +1325,10 @@ def _cmd_demo(args: Any) -> int:
         listed = rl.verdicts(project, limit=1)
         rows = listed.get("verdicts") if isinstance(listed, dict) else listed
     except RunLabError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 1
     except ValueError as exc:                    # a project name RunLab cannot store
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("stopped", file=sys.stderr)
@@ -1642,10 +1642,10 @@ def _run(ap: Any, args: Any) -> int:
                             timeout=args.timeout, lease_s=args.lease_s,
                             log=lambda line: print(line, file=sys.stderr))
     except RunLabError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 1
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 2
     win = f", winner {end['winner']}" if end.get("winner") else ""
     print(f"study {sid}: {end.get('state')} ({end.get('decision')}{win}) after "

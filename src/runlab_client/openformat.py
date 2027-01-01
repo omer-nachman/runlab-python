@@ -94,6 +94,7 @@ _TOKEN_SHAPES = [
     r"\bgithub_pat_[A-Za-z0-9_]{22,}\b",
     r"\bglpat-[A-Za-z0-9\-_]{20,}\b",
     r"\bAIza[0-9A-Za-z\-_]{35}\b",
+    r"\b(?:l[rks]|lscim)_(?=[A-Za-z0-9_-]{0,42}[A-Z])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])",
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----(?:(?:\s|\\n)*(?:Proc-Type|DEK-Info):[^\n\\]*)*"
     r"[A-Za-z0-9+/=\s\\]*(?:-----END [A-Z0-9 ]*PRIVATE KEY-----)?",
     r"(?<=\b[Bb][Ee][Aa][Rr][Ee][Rr]\s)(?=[\w.~+/-]*\d|[\w.~+/-]*[a-z][\w.~+/-]*[A-Z])"
@@ -1090,6 +1091,8 @@ def add_parser(sub: Any) -> None:
 
 
 def run(args: Any) -> int:
+    from . import _printable
+
     try:
         out = emit(args.source, args.project, args.metric, arm=args.arm,
                    uri=args.tracking_uri, include_unfinished=args.include_unfinished)
@@ -1101,7 +1104,7 @@ def run(args: Any) -> int:
         else:
             sys.stdout.write(text)
     except (ValueError, RuntimeError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        print(f"error: {_printable(exc)}", file=sys.stderr)
         return 2
     print("\n".join(summary(out, args.output or "stdout")), file=sys.stderr)
     return 0
