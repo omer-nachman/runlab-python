@@ -481,9 +481,11 @@ verdicts are a `Literal`, so an editor or type checker knows every key. A misspe
 | `iter_verdicts(project="", *, page=100)`, `iter_studies(project="", *, page=100)` | Every verdict or study, newest first, fetched as you loop |
 | `verdict(verdict_id)` | Full verdict: `seeds`, `check`, `now` |
 | `evidence(method="", on="", *, baseline="", metric="", project="", alpha=None)` | What the stored results say about a method: `label` (`supported`, `refuted`, `mixed`, `inconclusive`, `reanalysed_only`, `reported_only`, `unknown`), `groups` (one pooled gain per question), `records`, `text`; with no method, the counts |
+| `evidence_batch(questions, *, project="", alpha=None)` | Up to 100 `evidence` questions in one call, each a line (`"mixup vs plain on cifar10 / acc"`; `vs`, `on` and `/` are optional) or a dict: `answers` in your order, each with `label`, `n_records` and `groups`, or its own `error` |
 | `evidence_prior(method, on="", *, baseline="", metric="", project="", delta=None, sd=None, alpha=None)` | Before a plan: the gain a new study should expect (`mu`, prediction interval `pi`), `p_gain`, and `seeds` to plan with. A prediction, not a verdict |
 | `evidence_next(method="", on="", *, baseline="", metric="", project="", seeds=5, gpu_h=None, limit=10, alpha=None)` | `rows`: the re-runs most likely to change an answer per GPU-hour, best first; `unpriced`: those with no known cost. Runs nothing |
 | `evidence_history(method, on="", *, baseline="", metric="", project="")`, `evidence_record(record, *, project="")` | `answers` over time and each label change (`flips`); one record with its source |
+| `evidence_export(*, project="", anonymize=False, include_held=False)` | Iterates over all your own evidence records in the open `runlab.evidence/v1` format, for a backup or to use elsewhere. `anonymize` replaces project names with codes; method and metric names stay |
 | `start_worker_study(project, a, b, metric, max_usd, usd_per_hour, *, params=None, arm_params=None)` | Worker study (`mode: worker`) |
 | `run_worker(study_id, cmd, *, worker=None, cwd=None, timeout=None, lease_s=None, log=None)` | Runs seed pairs locally until ended; returns the study |
 | `work(study_id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |

@@ -50,7 +50,7 @@ returns; `import_from` only reads runs you already logged, with your own tracker
 | `report` | read | Which verdicts a write-up may quote after multiple-testing adjustment. |
 | `study_status` | read | One study's state, or the newest studies. |
 | `sanity` | read | Checks one short run's log before you pay for its seeds: a flat or diverging loss, a wrong first loss, leakage. |
-| `evidence` | read | What past studies say about a method, the gain and seeds to plan with, or which re-run is worth most. |
+| `evidence` | read | What past studies say about a method, the gain and seeds to plan with, or which re-run is worth most. `questions` asks about up to 100 methods in one call. |
 | `request_status` | read | One research request's state, or the newest requests. |
 | `login` | sign-in | Sign this machine in: returns a link and a code for you to approve in a browser; the next call saves the key (never shown to the agent). |
 | `plan_study` | write | Pre-register a comparison before any seed runs (`scale`, `rope`, `margin_pct`, `stopping`). |

@@ -13,21 +13,23 @@ from typing import Any, Literal, TypedDict
 __all__ = [
     "ApiWarning", "CI", "Comparison", "ComparisonBayes", "ComparisonPBetter",
     "ComparisonPrereg", "Deliverable", "DeliverableCheck", "EvalComparison",
-    "EvalComparisonFindingsItem", "EvalComparisonRowsItem", "EvalVerdictCode",
-    "EvidenceHistory", "EvidenceHistoryAnswersItem", "EvidenceHistoryFlipsItem",
-    "EvidenceLabel", "EvidenceNext", "EvidenceNextRow", "EvidencePage",
-    "EvidencePageGroupsItem", "EvidencePageGroupsItemPooled", "EvidencePageSuggest",
-    "EvidencePrior", "EvidencePriorQuestion", "EvidenceRecord", "EvidenceRecordCost",
-    "EvidenceRecordEffect", "EvidenceTrust", "Imported", "Me", "PlanReply", "PlanReplyPlan",
-    "PlanReplyPlanStopping", "PlanReplyPowerCheck", "Recorded", "Report", "ReportClaimsItem",
-    "RepositoryLink", "RepositoryLinks", "RepositoryLinksLinksItem", "RequestList",
-    "RequestListRequestsItem", "RequestStarted", "RequestTemplates",
-    "RequestTemplatesTemplatesValue", "ResearchRequest", "ResearchRequestDecision",
-    "ResearchRequestHistoryItem", "ResearchRequestPlan", "ResearchRequestQuote",
-    "ResearchRequestRequest", "SanityReport", "SanityReportChecksItem", "Study", "StudyList",
-    "StudyWork", "StudyWorkPair", "Trust", "Unlinked", "Verdict", "VerdictCheck", "VerdictCode",
-    "VerdictList", "VerdictListRecheck", "VerdictListRecheckPairsItem",
-    "VerdictListVerdictsItem", "VerdictNow", "VerdictSeedsItem",
+    "EvalComparisonFindingsItem", "EvalComparisonRowsItem", "EvalVerdictCode", "EvidenceBatch",
+    "EvidenceBatchAnswersItem", "EvidenceBatchAnswersItemGroupsItem",
+    "EvidenceBatchAnswersItemGroupsItemPooled", "EvidenceBatchAnswersItemSuggest",
+    "EvidenceExport", "EvidenceHistory", "EvidenceHistoryAnswersItem",
+    "EvidenceHistoryFlipsItem", "EvidenceLabel", "EvidenceNext", "EvidenceNextRow",
+    "EvidencePage", "EvidencePageGroupsItem", "EvidencePageGroupsItemPooled",
+    "EvidencePageSuggest", "EvidencePrior", "EvidencePriorQuestion", "EvidenceRecord",
+    "EvidenceRecordCost", "EvidenceRecordEffect", "EvidenceTrust", "Imported", "Me",
+    "PlanReply", "PlanReplyPlan", "PlanReplyPlanStopping", "PlanReplyPowerCheck", "Recorded",
+    "Report", "ReportClaimsItem", "RepositoryLink", "RepositoryLinks",
+    "RepositoryLinksLinksItem", "RequestList", "RequestListRequestsItem", "RequestStarted",
+    "RequestTemplates", "RequestTemplatesTemplatesValue", "ResearchRequest",
+    "ResearchRequestDecision", "ResearchRequestHistoryItem", "ResearchRequestPlan",
+    "ResearchRequestQuote", "ResearchRequestRequest", "SanityReport", "SanityReportChecksItem",
+    "Study", "StudyList", "StudyWork", "StudyWorkPair", "Trust", "Unlinked", "Verdict",
+    "VerdictCheck", "VerdictCode", "VerdictList", "VerdictListRecheck",
+    "VerdictListRecheckPairsItem", "VerdictListVerdictsItem", "VerdictNow", "VerdictSeedsItem",
 ]
 
 
@@ -452,6 +454,55 @@ class EvidencePage(_EvidencePage, total=False):
     questions: dict[str, int]
 
 
+class EvidenceBatchAnswersItemGroupsItemPooled(TypedDict):
+    k: int
+    mu: float
+    lo: float
+    hi: float
+
+
+class _EvidenceBatchAnswersItemGroupsItem(TypedDict):
+    method: str
+    baseline: str
+    task: str
+    metric: str
+    label: EvidenceLabel
+    trust: dict[str, int]
+    why: str
+
+
+class EvidenceBatchAnswersItemGroupsItem(_EvidenceBatchAnswersItemGroupsItem, total=False):
+    measured: int
+    pooled: EvidenceBatchAnswersItemGroupsItemPooled
+    conflict: bool
+
+
+class EvidenceBatchAnswersItemSuggest(TypedDict, total=False):
+    methods: list[str]
+    tasks: list[str]
+
+
+class _EvidenceBatchAnswersItem(TypedDict):
+    question: dict[str, Any] | str
+
+
+class EvidenceBatchAnswersItem(_EvidenceBatchAnswersItem, total=False):
+    error: str
+    label: EvidenceLabel
+    n_records: int
+    groups: list[EvidenceBatchAnswersItemGroupsItem]
+    more: int
+    held: int
+    suggest: EvidenceBatchAnswersItemSuggest
+
+
+class EvidenceBatch(TypedDict):
+    project: str
+    answers: list[EvidenceBatchAnswersItem]
+    labels: dict[str, int]
+    errors: int
+
+
 class EvidencePriorQuestion(TypedDict, total=False):
     method: str
     baseline: str
@@ -532,6 +583,14 @@ class _EvidenceNext(TypedDict):
 
 class EvidenceNext(_EvidenceNext, total=False):
     skipped: dict[str, int]
+
+
+class EvidenceExport(TypedDict):
+    schema: Literal["runlab.evidence/v1"]
+    anonymized: bool
+    total: int
+    records: list[EvidenceRecord]
+    next: str
 
 
 class _Study(TypedDict):

@@ -93,6 +93,7 @@ if TYPE_CHECKING:
         Deliverable,
         DeliverableCheck,
         EvalComparison,
+        EvidenceBatch,
         EvidenceHistory,
         EvidenceNext,
         EvidencePage,
@@ -121,7 +122,7 @@ if TYPE_CHECKING:
 __all__ = ["AuthError", "NotFoundError", "Project", "RateLimitError", "RunLab", "RunLabError",
            "ServerError", "UnreachableError", "config_dir", "default_project", "login",
            "result_line", "saved_login"]
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -568,6 +569,38 @@ class RunLab:
                     self.request("GET", "/research/evidence/records/"
                                  + urllib.parse.quote(record, safe=""),
                                  params={"project": project or None}))
+
+    def evidence_batch(self, questions: Iterable[str | dict[str, str]], *, project: str = "",
+                       alpha: float | None = None) -> EvidenceBatch:
+        """Up to 100 `evidence` questions in one call. Each is a line, `"METHOD [vs BASELINE]
+        [on TASK] [/ METRIC]"`, or a dict with `method` and optional `on`, `baseline`, `metric`.
+        `answers` keeps your order: each has its `label`, `n_records` and `groups`, or its own
+        `error`."""
+        if isinstance(questions, (str, dict)):
+            questions = [questions]
+        body: dict[str, Any] = {"questions": list(questions)}
+        if project:
+            body["project"] = project
+        if alpha is not None:
+            body["alpha"] = alpha
+        return cast("EvidenceBatch",
+                    self.request("POST", "/research/evidence/batch", body, retry=True))
+
+    def evidence_export(self, *, project: str = "", anonymize: bool = False,
+                        include_held: bool = False) -> Iterator[EvidenceRecord]:
+        """Every record of your own evidence graph, one `runlab.evidence/v1` dict at a time,
+        asked for in pages as you read. `anonymize`: codes in place of your project names
+        (method and metric names stay). `include_held`: also the records kept out of answers
+        until checked."""
+        after = ""
+        while True:
+            page = self._evidence("/export", "", "", "", "", project, after=after or None,
+                                  anonymize=1 if anonymize else None,
+                                  include_held=1 if include_held else None)
+            yield from page["records"]
+            after = page["next"]
+            if not after:
+                return
 
     def _evidence(self, path: str, method: str, on: str, baseline: str, metric: str,
                   project: str, **options: Any) -> dict[str, Any]:

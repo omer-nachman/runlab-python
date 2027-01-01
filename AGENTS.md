@@ -30,7 +30,7 @@ this page as it was when the installed version was released (offline, no sign-in
 - **MCP without the plugin:** `pip install -U 'runlab-client[mcp]'`, then register
   `runlab-client mcp` as a stdio MCP command (e.g. `claude mcp add runlab -- runlab-client mcp`).
 - **MCP tools**, by step of the loop below: `login`, `whoami`; `evidence` (what past studies
-  found); `plan_study`; `sanity` (one short run's log, before you pay for its seeds);
+  found; `questions` asks about up to 100 methods at once); `plan_study`; `sanity` (one short run's log, before you pay for its seeds);
   `record_results`, `import_runs`, `import_from`, or `start_worker_study` and `study_status`;
   `compare`, `compare_evals`; `research_verdicts`, `get_verdict`, `report`; and `file_request`,
   `start_request`, `request_status` for a study under a dollar cap. The prompt `did_it_help`
@@ -103,6 +103,6 @@ this page as it was when the installed version was released (offline, no sign-in
 ## Reference
 
 - [README.md](https://github.com/omer-nachman/runlab-python/blob/main/README.md): full guide, verdicts, CLI, and Python client reference.
-- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (30 operations under `/api/v1`).
+- [API reference](https://omer-nachman.github.io/runlab-python/api.html) / [openapi.json](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): the HTTP contract (32 operations under `/api/v1`).
 - [examples/quickstart.py](https://github.com/omer-nachman/runlab-python/blob/main/examples/quickstart.py): the full loop in Python.
 - [examples/curl.sh](https://github.com/omer-nachman/runlab-python/blob/main/examples/curl.sh): the loop over HTTP.

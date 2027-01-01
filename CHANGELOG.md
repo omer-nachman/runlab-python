@@ -4,6 +4,15 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.6.1 (2027-01-01)
+
+### Added
+- `evidence_batch(questions)`: up to 100 evidence questions in one call, answered in the order
+  asked. A question that cannot be read gets its own `error`; the others are still answered. The
+  MCP tool `evidence` takes the same list as `questions`.
+- `evidence_export()`: iterates over all your own evidence records in the open
+  `runlab.evidence/v1` format. `anonymize=True` replaces project names with codes.
+
 ## 0.6.0 (2026-12-31)
 
 ### Breaking

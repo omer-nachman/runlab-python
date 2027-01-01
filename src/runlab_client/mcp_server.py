@@ -275,10 +275,18 @@ class Tools:
                      "a study; history: how the answer changed")] = "answers",
                  baseline: Annotated[str, Field(max_length=200)] = "",
                  metric: Annotated[str, Field(max_length=200)] = "",
-                 project: AnyProject = "") -> dict[str, Any]:
+                 project: AnyProject = "",
+                 questions: Annotated[list[str] | None, Field(max_length=100, description=(
+                     "Many methods in one call (answers only, without method): lines like "
+                     "'mixup vs plain on cifar10 / acc'; vs, on and / are optional"))] = None,
+                 ) -> dict[str, Any]:
         """What the studies recorded so far say about a method, before you plan another: a
         replicated answer may make yours unnecessary, a reported_only one says why to run it.
         next and history rank and replay the same evidence."""
+        if questions:
+            if view != "answers" or any(x.strip() for x in (method, on, baseline, metric)):
+                raise ValueError("questions goes with view=answers and project only")
+            return _plain(self.rl.evidence_batch(questions, project=project))
         if view in ("prior", "history") and not method.strip():
             raise ValueError(f"view={view} needs a method")
         if view == "prior":

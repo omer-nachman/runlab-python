@@ -18,7 +18,7 @@
 - [README, Coding agents & MCP](https://github.com/omer-nachman/runlab-python/blob/main/README.md#coding-agents--mcp): the plugin for Claude Code and Codex (`runlab@runlab`), or `runlab-client mcp` stdio tools (`pip install -U 'runlab-client[mcp]'`)
 - [AGENTS.md](https://github.com/omer-nachman/runlab-python/blob/main/AGENTS.md): rules for coding agents running the plan → record/import → compare → report loop (offline: `runlab-client guide`)
 - [API reference (HTML)](https://omer-nachman.github.io/runlab-python/api.html): rendered OpenAPI documentation
-- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 30 operations under `/api/v1` (plans, training sanity checks, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, the evidence graph, reports, studies, research requests, repo links), bearer-token auth
+- [OpenAPI 3.1 spec](https://github.com/omer-nachman/runlab-python/blob/main/openapi.json): 32 operations under `/api/v1` (plans, training sanity checks, results, run-table import, paired & item-level eval comparisons including Braintrust/Langfuse/LangSmith, verdicts, the evidence graph, reports, studies, research requests, repo links), bearer-token auth
 
 ## Examples
 
