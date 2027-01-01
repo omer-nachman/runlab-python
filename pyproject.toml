@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "runlab-client"
-version = "0.5.3"
+version = "0.6.0"
 description = "Did my change actually help? Verdicts over seeds with confidence intervals, for AI researchers, ML engineers and their coding agents. Python client and CLI for RunLab; standard library only."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -53,4 +53,4 @@ where = ["src"]
 [tool.setuptools.package-data]
 # PEP 561: type checkers read the client's hints only when the wheel carries this marker
 # AGENTS.md: the guide `runlab-client guide` prints
-runlab_client = ["py.typed", "AGENTS.md"]
+runlab_client = ["py.typed", "AGENTS.md", "spec/*.json"]

@@ -9,9 +9,9 @@ is yours to keep, diff, archive or hand on.
     runlab format lmeval:./lm-eval-out --project sft --metric arc_easy/acc -o sft.jsonl
     runlab format inspect:./logs --project agent --metric gsm8k/match/accuracy -o agent.jsonl
 
-A RunLab install reads it: `runlab research format check FILE` runs the conformance suite on
-it and `runlab research format import FILE` adds it to a project, storing the same rows,
-diverged runs and verdicts as `runlab import` of the same runs.
+`runlab format check FILE` (formatcheck.py) holds a file to the format's conformance rules on
+this machine. A RunLab install reads it: `runlab research format import FILE` adds it to a
+project, storing the same rows, diverged runs and verdicts as `runlab import` of the same runs.
 
 What is written, per run and metric, one RESULT record:
 - the arm: a W&B run's group (else its sweep, else its name), an MLflow run's
@@ -74,6 +74,9 @@ STOPPED = tuple("crashed failed fail killed error errored canceled cancelled pre
 RUN_STATES = frozenset(FINISHED + RUNNING + STOPPED)
 # the arm of a row of MLflow's runs table, as `mlflow://` names it
 ARM_TAGS = ("tags.runlab.experiment", "tags.mlflow.runName")
+# what a table without an `experiment` column calls its arms (`_named_arms`); RunLab's own list
+ARM_COLUMNS = tuple("method model arm variant condition treatment group algo algorithm approach"
+                    .split())
 BUDGET_KEYS = tuple(
     "epochs num_train_epochs max_epochs steps max_steps train_steps total_steps iterations "
     "iters tokens train_tokens budget trials n_trials gpu_hours flops samples train_samples"
@@ -400,6 +403,9 @@ DELIMITERS = (",", ";", "\t")
 DECIMAL_COMMA = re.compile(r"\s*[+-]?\d+,\d+(?:[eE][+-]?\d+)?\s*")
 CSV_NAMES = ("experiment", "seed", "run_id", "state")
 AMBIGUOUS = "ambiguous CSV columns {} and {}. Give every column a distinct name before import."
+LONG_ROW = ("line {} has {} cells for the header's {} columns, so its values could be read under "
+            "the wrong ones. Write decimals with a point (0.85, not 0,85), or put quotes around a "
+            "cell that holds the separator.")
 CSV_CAP = 256 << 20
 
 
@@ -446,13 +452,28 @@ def _distinct(header: list[str], text: str, sep: str) -> None:
                 raise ValueError(AMBIGUOUS.format(*sorted((full[0], other))))
 
 
+def _rows(table: csv.DictReader) -> list[dict[Any, Any]]:
+    """The table's rows, refusing one that holds a value past the header's last column: its
+    cells may stand under the wrong names (`base,0,0,85` read as acc 0). Blank cells there,
+    which Excel writes, hold nothing to misread. `runlab research import` does the same."""
+    rows = []
+    for row in table:
+        extra = row.get(None) or []
+        if any(cell.strip() for cell in extra):
+            n = len(table.fieldnames or [])
+            raise ValueError(LONG_ROW.format(table.line_num, n + len(extra), n))
+        rows.append(row)
+    return rows
+
+
 def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, Any]]:
     """The rows of a CSV file, also as a spreadsheet saves it: a UTF-8 BOM, `;` or a tab
     between cells (the separator that splits the header into the most cells, the same number
     on each line), decimal commas (`0,85` as `0.85`) in a `;` file, where a locale with
     decimal commas puts them, and a header `Experiment` for `experiment`: each of `names`
     absent as written is matched once, ignoring case and spaces. Two columns of one name
-    (`Seed`, `SEED`) are refused: `_distinct`."""
+    (`Seed`, `SEED`) are refused (`_distinct`), and so is a row with more values than the
+    header has columns (`_rows`)."""
     text = _spreadsheet_text(path)
     head = text.splitlines()[:20]
 
@@ -464,7 +485,7 @@ def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, A
     sep = max(DELIMITERS, key=fit)              # a tie keeps ","
     table = csv.DictReader(io.StringIO(text, newline=""), delimiter=sep)
     _distinct([c.strip() for c in table.fieldnames or []], text, sep)
-    rows = list(table)
+    rows = _rows(table)
     if not rows:
         return []
     cols: dict[Any, Any] = {c: c.strip() for c in rows[0] if c is not None}
@@ -473,7 +494,7 @@ def read_rows(path: str, names: tuple[str, ...] = CSV_NAMES) -> list[dict[str, A
             alike = [c for c, s in cols.items() if s.lower() == name.lower()]
             if len(alike) == 1:
                 cols[alike[0]] = name
-    # DictReader puts surplus cells under None. Only named columns are importable.
+    # DictReader puts surplus cells, blank ones here, under None.
     return [{cols.get(k, k):
              v.strip().replace(",", ".") if sep == ";" and isinstance(v, str)
              and DECIMAL_COMMA.fullmatch(v) else v
@@ -518,6 +539,38 @@ def _tracker_columns(rows: list[dict[str, Any]], wanted: list[str], arm: str | N
     return result
 
 
+def _arm_column(rows: list[dict[str, Any]], metrics: list[str]) -> str:
+    """The column that names the arms of a table without an `experiment` one: a column called
+    `arm`, else the only `ARM_COLUMNS` column that holds two values or more. "" when there is
+    none; several are refused, never guessed. Blank cells are no value."""
+    seen: dict[str, set[str]] = {}
+    for record in rows:
+        for title, cell in record.items():
+            if isinstance(title, str) and title not in metrics and _given(cell) \
+                    and title.strip().lower() in ARM_COLUMNS:
+                seen.setdefault(title, set()).add(str(cell).strip())
+    found = [title for title in seen if title.strip().lower() == "arm"]
+    if len(found) != 1:
+        found = [title for title, texts in seen.items() if len(texts) > 1]
+    if len(found) > 1:
+        raise ValueError(f"no column 'experiment', and {' and '.join(found)} could each name "
+                         f"the arms: choose one, e.g. --arm {found[0]}")
+    return "".join(found)
+
+
+def _named_arms(rows: list[dict[str, Any]], metrics: list[str]
+                ) -> tuple[list[dict[str, Any]], str]:
+    """`rows` with the `_arm_column` of a table without an `experiment` column renamed to
+    `experiment`, and that column's name ("" when nothing was renamed)."""
+    if any("experiment" in record for record in rows):
+        return rows, ""
+    column = _arm_column(rows, metrics)
+    if not column:
+        return rows, ""
+    return [{"experiment" if k == column else k: v for k, v in record.items()}
+            for record in rows], column
+
+
 def _state_col(rows: list[dict[str, Any]], cols: list[Any]) -> str:
     """`state`, else a tracker's `State` / `status` column whose every value is a run state (a
     `status` of `baseline` is a param)."""
@@ -534,7 +587,7 @@ def _state_col(rows: list[dict[str, Any]], cols: list[Any]) -> str:
 
 
 def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
-    """One run per row: `experiment` names the arm, `seed` the seed (else `seed_everything`
+    """One run per row: `experiment` (else `_arm_column`'s) names the arm, `seed` the seed (else `seed_everything`
     or `random_seed`, as in a config), `run_id` the run (else `csv:FILE:ROW`), `state` (or a
     tracker's `status`) the run's state, the metric columns the metrics; every other column is
     a param. MLflow's runs table reads as `mlflow://` reads its runs (`_tracker_columns`)."""
@@ -543,7 +596,9 @@ def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
     at = os.stat(path).st_mtime
     if not rows:
         return []
-    rows = _tracker_columns(rows, wanted, arm)
+    rows, named = _tracker_columns(rows, wanted, arm), ""
+    if not arm:
+        rows, named = _named_arms(rows, wanted)
     columns = [c for c in rows[0] if c is not None]
     if not wanted:
         raise ValueError("name the metric column(s), e.g. --metric acc; the other columns "
@@ -573,7 +628,7 @@ def _csv(path: str, wanted: list[str], arm: str | None) -> list[dict[str, Any]]:
             "seed": seed, "env": {}, "state": row.get(state) or None,
             "at": at,
             "commit": "", "metrics": {k: row[k] for k in wanted if k in row},
-            "row": row})
+            "row": row, "arm_column": named})
     return out
 
 
@@ -959,6 +1014,7 @@ def emit(source: str, project: str, metrics: str | list[str] | None = None, *,
         runs = _inspect(where)
     else:
         runs = _csv(where, wanted, arm)
+    column = next((r["arm_column"] for r in runs if r.get("arm_column")), "")
     left_out = 0
     if arm:
         chosen = []
@@ -1042,13 +1098,16 @@ def emit(source: str, project: str, metrics: str | list[str] | None = None, *,
             "unreadable": tally["unreadable"], "left_out": left_out,
             "partial": sum(bool(r.get("partial")) for r in kept),
             "unfinished": {a: dict(c) for a, c in sorted(unfinished.items())},
-            "experiments": sorted({r["experiment"] for r in body})}
+            "experiments": sorted({r["experiment"] for r in body}),
+            **({"arm_column": column} if column else {})}
 
 
 def summary(out: dict[str, Any], dest: str) -> list[str]:
     """What was written, for people."""
     lines = [f"{out['records']} RESULT records from {out['runs']} runs ({out['results']} "
              f"values, {out['diverged']} diverged) -> {dest}"]
+    if out.get("arm_column"):
+        lines.append(f"arms named by the column {out['arm_column']!r}")
     if out["unreadable"]:
         lines.append(f"{out['unreadable']} values were text, not numbers: left out")
     for arm, states in out["unfinished"].items():
@@ -1072,16 +1131,18 @@ def add_parser(sub: Any) -> None:
                         "results from lm-eval or Inspect, and write them as "
                         "a runlab.format/v1 file: one sealed RESULT record per run and metric. "
                         "Unfinished runs are left out and counted; a NaN or infinite metric is "
-                        "a diverged run. Writing the same runs again gives the same bytes.")
+                        "a diverged run. Writing the same runs again gives the same bytes. "
+                        "`format check FILE` checks a file by the format's conformance rules.")
     fm.add_argument("source", help="wandb://ENTITY/PROJECT, mlflow://EXPERIMENT, lmeval:DIR "
                     "(lm-eval output), inspect:LOGS (Inspect log file or dir) or a .csv file")
-    fm.add_argument("--project", required=True, help="the project the records belong to")
+    fm.add_argument("--project", help="the project the records belong to (default: "
+                    "`runlab use`)")
     fm.add_argument("--metric", action="append", metavar="NAME",
                     help="a metric to write (repeatable, or comma-separated; a CSV file needs "
                     "one; default otherwise: every metric)")
     fm.add_argument("--arm", metavar="KEY", help="the config key (CSV: column) naming each "
                     "run's arm (default: W&B group, MLflow runlab.experiment tag or run name, "
-                    "CSV experiment column, lm-eval model, Inspect experiment metadata or "
+                    "CSV experiment, else arm column, lm-eval model, Inspect experiment metadata or "
                     "model + varying settings)")
     fm.add_argument("--tracking-uri", default="", metavar="URI",
                     help="MLflow tracking URI (default: MLFLOW_TRACKING_URI, else MLflow's own)")

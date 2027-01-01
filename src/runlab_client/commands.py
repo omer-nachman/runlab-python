@@ -1,8 +1,8 @@
 """`runlab plan`, `runlab compare` and `runlab report`: the three calls that turn seeds into a
 verdict, from the command line. Each prints RunLab's text, or with `--json` the whole reply.
 
-    runlab plan --project P --a new --b base --metric acc --n-max 10 --hypothesis "new helps"
-    runlab compare --project P --a new --b base --metric acc
+    runlab plan new base --project P --metric acc --n-max 10 --hypothesis "new helps"
+    runlab compare new base --project P --metric acc
     runlab report --project P
 
 The exit code says whether the call worked, never which arm won: 0 done, 1 RunLab refused,
@@ -22,7 +22,8 @@ def add_parser(sub: Any) -> None:
     pl = sub.add_parser("plan", help="pre-register a comparison before its seeds run",
                         description="Pre-register A against B on one metric: the hypothesis, the "
                         "most seeds per arm and how the test decides. An option left out takes "
-                        "RunLab's default.")
+                        "RunLab's default. Name the arms as --a A --b B or first: "
+                        "%(prog)s A B ...")
     _arms(pl)
     pl.add_argument("--hypothesis", required=True, help="what you expect, in one sentence")
     pl.add_argument("--n-max", type=int, required=True, metavar="N",
@@ -47,7 +48,8 @@ def add_parser(sub: Any) -> None:
 
     co = sub.add_parser("compare", help="did A beat B? the verdict over the seeds they share",
                         description="Test A against B on the seeds recorded so far and print the "
-                        "verdict, with its interval and p-value.")
+                        "verdict, with its interval and p-value. Name the arms as --a A --b B "
+                        "or first: %(prog)s A B ...")
     _arms(co)
     _judged(co)
     co.add_argument("--margin", type=float, metavar="D", help="call A and B equivalent within "
@@ -59,7 +61,7 @@ def add_parser(sub: Any) -> None:
     re = sub.add_parser("report", help="which of a project's claims may be quoted",
                         description="Correct every comparison of the project for the number made "
                         "and list each claim as quotable, quotable with a caveat, or not.")
-    re.add_argument("--project", required=True, help="the RunLab project")
+    re.add_argument("--project", help="the RunLab project (default: `runlab use`)")
     re.add_argument("--arm", default="", help="only comparisons of this arm")
     re.add_argument("--metric", default="", help="only this metric")
     re.add_argument("--q", type=float, default=0.05, help="the false discovery rate to hold "
@@ -68,9 +70,9 @@ def add_parser(sub: Any) -> None:
 
 
 def _arms(p: Any) -> None:
-    p.add_argument("--project", required=True, help="the RunLab project")
-    p.add_argument("--a", required=True, help="the arm with the change")
-    p.add_argument("--b", required=True, help="the baseline arm")
+    p.add_argument("--project", help="the RunLab project (default: `runlab use`)")
+    p.add_argument("--a", help="the arm with the change")
+    p.add_argument("--b", help="the baseline arm")
     p.add_argument("--metric", required=True, help="the metric to judge on")
 
 

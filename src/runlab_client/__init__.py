@@ -40,7 +40,8 @@ Runs already in W&B, MLflow or a CSV file: `runlab import wandb://ENTITY/PROJECT
 the rows and judges arm A against B; without `--compare` it only sends them.
 `runlab format` (openformat.py) writes the same runs to a sealed open-format file instead,
 with no RunLab account or sign-in: `runlab format wandb://ENTITY/PROJECT --project P --metric
-acc -o P.jsonl`.
+acc -o P.jsonl`. `runlab format check P.jsonl` (formatcheck.py) holds any such file, whoever
+wrote it, to the format's conformance rules, here and offline.
 
 Coding agents: with `pip install -U 'runlab-client[mcp]'`, `runlab-client mcp` serves these calls
 as MCP tools over stdio (mcp_server.py); nothing else here imports the MCP SDK. `runlab-client
@@ -65,6 +66,7 @@ import base64
 import email.utils
 import functools
 import http.client
+import itertools
 import json
 import math
 import os
@@ -81,7 +83,7 @@ import urllib.request
 import uuid
 import warnings
 import webbrowser
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
@@ -113,11 +115,13 @@ if TYPE_CHECKING:
         Unlinked,
         Verdict,
         VerdictList,
+        VerdictListVerdictsItem,
     )
 
-__all__ = ["Project", "RunLab", "RunLabError", "config_dir",
-           "login", "result_line", "saved_login"]
-__version__ = "0.5.3"
+__all__ = ["AuthError", "NotFoundError", "Project", "RateLimitError", "RunLab", "RunLabError",
+           "ServerError", "UnreachableError", "config_dir", "default_project", "login",
+           "result_line", "saved_login"]
+__version__ = "0.6.0"
 
 DEFAULT_URL = "https://runlab.tools"
 
@@ -181,7 +185,7 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 
 
 def _arm_was_experiment(fn: _F) -> _F:
-    """Also accept `experiment=` for `arm=`, its name up to runlab-client 0.4.5, with a
+    """Also accept `experiment=` for `arm=`, its name in earlier releases, with a
     DeprecationWarning (kept until at least 1.0)."""
     @functools.wraps(fn)
     def call(*args: Any, **kw: Any) -> Any:
@@ -204,6 +208,34 @@ class RunLabError(RuntimeError):
         self.status = status
         self.message = message
         self.request_id = request_id
+
+
+class AuthError(RunLabError):
+    """No token, one RunLab does not accept (401), or one whose role may not do this (403)."""
+
+
+class NotFoundError(RunLabError):
+    """No verdict, study or request has that id (404)."""
+
+
+class RateLimitError(RunLabError):
+    """Too many calls (429), also after the retries."""
+
+
+class ServerError(RunLabError):
+    """RunLab failed (5xx), also after the retries."""
+
+
+class UnreachableError(RunLabError):
+    """No answer from the URL: no network, a wrong address or a timeout (status 0)."""
+
+
+def _error(status: int) -> type[RunLabError]:
+    """The class of an HTTP error; RunLabError itself for the others (400, 413, ...)."""
+    if status >= 500:
+        return ServerError
+    return {401: AuthError, 403: AuthError, 404: NotFoundError, 429: RateLimitError
+            }.get(status, RunLabError)
 
 
 class RunLab:
@@ -230,10 +262,13 @@ class RunLab:
         self.backoff_s = backoff_s
         self._oidc: tuple[str, float] = ("", 0.0)     # GitHub Actions token, refetch after
 
-    def project(self, name: str) -> Project:
-        """Bind a project name for plan, record, compare, report and history."""
+    def project(self, name: str | None = None) -> Project:
+        """Bind a project name for plan, record, import, compare, report, history and studies
+        (default: env RUNLAB_PROJECT, else the one `runlab use NAME` saved)."""
+        if name is None:
+            name, _ = default_project()
         if not name.strip():
-            raise ValueError("give a project name")
+            raise ValueError("give a project name, or set RUNLAB_PROJECT or `runlab use NAME`")
         return Project(self, name)
 
     # ------------------------------------------------------------------ HTTP
@@ -311,14 +346,14 @@ class RunLab:
                 if exc.code == 401 and not token and os.environ.get("GITHUB_ACTIONS") == "true":
                     msg = (f"{msg}; in GitHub Actions give the job `permissions: id-token: "
                            "write` (keyless) or set RUNLAB_TOKEN")
-                raise RunLabError(exc.code, str(msg),
-                                  exc.headers.get("X-Request-Id", rid)) from None
+                raise _error(exc.code)(exc.code, str(msg),
+                                       exc.headers.get("X-Request-Id", rid)) from None
             except (urllib.error.URLError, OSError) as exc:
                 if i + 1 < attempts:
                     time.sleep(self.backoff_s * 2 ** i)
                     continue
-                raise RunLabError(0, f"cannot reach {self.url}: "
-                                     f"{getattr(exc, 'reason', exc)}", rid) from None
+                raise UnreachableError(0, f"cannot reach {self.url}: "
+                                          f"{getattr(exc, 'reason', exc)}", rid) from None
         raise AssertionError("unreachable")  # pragma: no cover
 
     # --------------------------------------------------------------- account
@@ -408,17 +443,18 @@ class RunLab:
             **_given(source=source, alpha=alpha, better=better, metrics=metrics, over=over)},
             retry=True))
 
+    @_arm_was_experiment
     def import_runs(self, project: str, rows: list[dict[str, Any]], metrics: str | list[str],
-                    *, experiment: str = "experiment", seed: str = "seed",
+                    *, arm: str = "experiment", seed: str = "seed",
                     source: str | None = None) -> Imported:
         """Store a run table you already hold (a DataFrame's records, a tracker export), one
-        row per run: column `experiment` names the arm, `seed` the seed, `metrics` the metric
+        row per run: the column `arm` names holds the arm, `seed` the seed, `metrics` the metric
         columns; every other column is a param. At most 10,000 rows (2 MiB) a call; the same
         rows sent again store nothing twice. Returns `runs`, `added`, `skipped` (already
         stored), `diverged` (NaN / inf values) and `experiments`."""
         from .trackers import import_body
 
-        body = import_body(project, rows, metrics, experiment, seed, source)
+        body = import_body(project, rows, metrics, arm, seed, source)
         return cast("Imported", self.request("POST", "/research/import", body, retry=True))
 
     def import_from(self, source: str, project: str, metrics: str | list[str], *,
@@ -430,7 +466,8 @@ class RunLab:
         or a CSV file, read on this machine with your own tracker sign-in and sent with
         `import_runs` (`runlab import`; extras `wandb`, `mlflow`). Returns the summed counts,
         `unfinished` (runs not sent, per arm and state), `left_out` and `next`: how to record
-        the next runs as they finish. dry_run returns the masked request bodies in batches
+        the next runs as they finish; `arm_column` when a CSV without an `experiment` column
+        took its arms from another one. dry_run returns the masked request bodies in batches
         without contacting RunLab. Pick extra params with include_params or exclude_params."""
         from . import trackers
 
@@ -439,11 +476,19 @@ class RunLab:
                              include_params=include_params, exclude_params=exclude_params)
 
     def verdicts(self, project: str = "", limit: int = 50,
-                 recheck: bool = False) -> VerdictList:
-        """Recorded verdicts, newest first. recheck=True judges each pair again on today's
-        results (`stale` says whether one changed)."""
+                 recheck: bool = False, *, before: int | None = None) -> VerdictList:
+        """Recorded verdicts, newest first, at most 500 a call (`iter_verdicts` reads all).
+        recheck=True judges each pair again on today's results (`stale` says whether one
+        changed). `before`: only those older than this verdict id."""
         return cast("VerdictList", self.request("GET", "/research/verdicts", params={
-            "project": project or None, "limit": limit, "recheck": "1" if recheck else None}))
+            "project": project or None, "limit": limit, "recheck": "1" if recheck else None,
+            "before": before}))
+
+    def iter_verdicts(self, project: str = "", *, page: int = 100
+                      ) -> Iterator[VerdictListVerdictsItem]:
+        """Every recorded verdict, newest first, asking for the next `page` as you go on."""
+        return _pages(lambda before: self.verdicts(project, page, before=before)["verdicts"],
+                      page)
 
     def verdict(self, verdict_id: int) -> Verdict:
         """One recorded verdict in full: each seed's values, the re-derived difference and
@@ -579,10 +624,16 @@ class RunLab:
         sid = urllib.parse.quote(study_id, safe="")
         return cast("Study", self.request("GET", f"/research/studies/{sid}"))
 
-    def studies(self, project: str = "", limit: int = 50) -> list[Study]:
-        """Studies, newest first."""
+    def studies(self, project: str = "", limit: int = 50, *,
+                before: str | None = None) -> list[Study]:
+        """Studies, newest first, at most 500 a call (`iter_studies` reads all). `before`:
+        only those older than this study id."""
         return cast("list[Study]", self.request("GET", "/research/studies", params={
-            "project": project or None, "limit": limit})["studies"])
+            "project": project or None, "limit": limit, "before": before})["studies"])
+
+    def iter_studies(self, project: str = "", *, page: int = 100) -> Iterator[Study]:
+        """Every study, newest first, asking for the next `page` as you go on."""
+        return _pages(lambda before: self.studies(project, page, before=before), page)
 
     def start_worker_study(self, project: str, a: str, b: str, metric: str, max_usd: float,
                            usd_per_hour: float, *, params: dict[str, Any] | None = None,
@@ -795,6 +846,21 @@ class RunLab:
         return self.wait_request(r["id"], timeout=timeout, poll_s=poll_s)
 
 
+def _pages(read: Callable[[Any], list[Any]], page: int) -> Iterator[Any]:
+    """The rows of `read(before)`, page after page. A RunLab from before paging ignores
+    `before` and repeats its first page: that raises instead of looping or stopping short."""
+    before, seen = None, set()
+    while rows := read(before):
+        if rows[0]["id"] in seen:
+            raise RunLabError(200, f"this RunLab lists only its newest {len(seen)}: it does not "
+                              "support paging yet")
+        yield from rows
+        if len(rows) < page:
+            return
+        seen.update(r["id"] for r in rows)
+        before = rows[-1]["id"]
+
+
 def _given(**options: Any) -> dict[str, Any]:
     """The options that were given: RunLab picks the default of the others."""
     return {k: v for k, v in options.items() if v is not None}
@@ -841,8 +907,66 @@ class Project:
     def report(self, *, arm: str = "", metric: str = "", q: float = 0.05) -> Report:
         return self.client.report(self.name, arm=arm, metric=metric, q=q)
 
-    def history(self, limit: int = 50, recheck: bool = False) -> VerdictList:
-        return self.client.verdicts(self.name, limit, recheck)
+    def history(self, limit: int = 50, recheck: bool = False, *,
+                before: int | None = None) -> VerdictList:
+        """`RunLab.verdicts` for this project."""
+        return self.client.verdicts(self.name, limit, recheck, before=before)
+
+    def iter_verdicts(self, *, page: int = 100) -> Iterator[VerdictListVerdictsItem]:
+        """`RunLab.iter_verdicts` for this project."""
+        return self.client.iter_verdicts(self.name, page=page)
+
+    def import_runs(self, rows: list[dict[str, Any]], metrics: str | list[str], *,
+                    arm: str = "experiment", seed: str = "seed",
+                    source: str | None = None) -> Imported:
+        """`RunLab.import_runs` into this project."""
+        return self.client.import_runs(self.name, rows, metrics, arm=arm, seed=seed,
+                                       source=source)
+
+    def import_from(self, source: str, metrics: str | list[str], *,
+                    arm: str | None = None, tracking_uri: str = "",
+                    include_unfinished: bool = False, dry_run: bool = False,
+                    include_params: list[str] | None = None,
+                    exclude_params: list[str] | None = None) -> dict[str, Any]:
+        """`RunLab.import_from` into this project, with the same options."""
+        return self.client.import_from(source, self.name, metrics, arm=arm,
+                                       tracking_uri=tracking_uri,
+                                       include_unfinished=include_unfinished, dry_run=dry_run,
+                                       include_params=include_params,
+                                       exclude_params=exclude_params)
+
+    def compare_evals(self, a: list[dict[str, Any]], b: list[dict[str, Any]], *,
+                      source: Literal["items", "braintrust", "langfuse", "langsmith"]
+                      | None = None, alpha: float | None = None,
+                      better: Literal["higher", "lower"] | None = None,
+                      metrics: list[str] | None = None,
+                      over: Literal["items", "formats"] | None = None) -> EvalComparison:
+        """`RunLab.compare_evals` for this project, with the same options."""
+        return self.client.compare_evals(self.name, a, b, source=source, alpha=alpha,
+                                         better=better, metrics=metrics, over=over)
+
+    def start_study(self, command: str, a: str, b: str, metric: str, max_usd: float, *,
+                    params: dict[str, Any] | None = None,
+                    arm_params: dict[str, dict[str, Any]] | None = None) -> Study:
+        """`RunLab.start_study` for this project, with the same options."""
+        return self.client.start_study(self.name, command, a, b, metric, max_usd,
+                                       params=params, arm_params=arm_params)
+
+    def start_worker_study(self, a: str, b: str, metric: str, max_usd: float,
+                           usd_per_hour: float, *, params: dict[str, Any] | None = None,
+                           arm_params: dict[str, dict[str, Any]] | None = None) -> Study:
+        """`RunLab.start_worker_study` for this project: run its seeds with
+        `client.run_worker(study["id"], cmd)`."""
+        return self.client.start_worker_study(self.name, a, b, metric, max_usd, usd_per_hour,
+                                              params=params, arm_params=arm_params)
+
+    def studies(self, limit: int = 50, *, before: str | None = None) -> list[Study]:
+        """`RunLab.studies` for this project."""
+        return self.client.studies(self.name, limit, before=before)
+
+    def iter_studies(self, *, page: int = 100) -> Iterator[Study]:
+        """`RunLab.iter_studies` for this project."""
+        return self.client.iter_studies(self.name, page=page)
 
 
 def _req(request_id: str) -> str:
@@ -981,6 +1105,35 @@ def forget_login() -> bool:
     for name in ("token", "url"):
         (d / name).unlink(missing_ok=True)
     return had
+
+
+def default_project() -> tuple[str, str]:
+    """(project, where it is set): env RUNLAB_PROJECT, else the one `runlab use NAME` saved
+    on this machine, else ("", "")."""
+    if name := os.environ.get("RUNLAB_PROJECT", "").strip():
+        return name, "RUNLAB_PROJECT"
+    try:
+        name = (config_dir() / "project").read_text(encoding="utf-8").strip()
+    except OSError:
+        name = ""
+    return (name, "runlab use") if name else ("", "")
+
+
+def _cmd_use(args: Any) -> int:
+    """`runlab use [NAME | --clear]`: save, show or forget the default project."""
+    path = config_dir() / "project"
+    if args.clear:
+        path.unlink(missing_ok=True)
+    elif args.name is not None:
+        name = args.name.strip()
+        if not name or not name.isprintable():
+            print("error: give a project name", file=sys.stderr)
+            return 2
+        _write_private(path, name)
+    name, where = default_project()
+    print(f"default project: {_printable(name)} (from {where})" if name
+          else f"no default project: set one with {args.prog} use NAME")
+    return 0
 
 
 def _base(url: str) -> str:
@@ -1360,7 +1513,7 @@ def _cmd_mcp(args: Any) -> int:
 
 def _workflow_parsers(sub: Any) -> None:
     record = sub.add_parser("record", help="record a seed or RESULT lines from a log")
-    record.add_argument("--project", required=True)
+    record.add_argument("--project", help="the RunLab project (default: `runlab use`)")
     source = record.add_mutually_exclusive_group(required=True)
     source.add_argument("--arm", help="name of the arm for one seed")
     source.add_argument("--file", metavar="LOG", help="read only RESULT: lines (- for stdin)")
@@ -1368,8 +1521,9 @@ def _workflow_parsers(sub: Any) -> None:
     record.add_argument("--metric", action="append", metavar="NAME=VALUE",
                         help="metric for --arm (repeatable)")
     history = sub.add_parser("history", help="list recorded verdicts, newest first")
-    history.add_argument("--project", default="", help="limit to one project")
-    history.add_argument("--limit", type=int, default=50, help="maximum verdicts (default 50)")
+    history.add_argument("--project", default="", help="limit to one project (default: all)")
+    history.add_argument("--limit", type=int, default=50, help="maximum verdicts (default 50); "
+                         "above 500 it asks for them page by page")
     history.add_argument("--recheck", action="store_true", help="check for stale verdicts")
     doctor = sub.add_parser("doctor", help="check local setup and optional integrations")
     doctor.add_argument("--online", action="store_true", help="also verify sign-in with RunLab")
@@ -1428,6 +1582,20 @@ def _doctor(rl: RunLab, args: Any) -> dict[str, Any]:
     return out
 
 
+def _history(rl: RunLab, args: Any) -> Any:
+    """`--limit` verdicts, newest first, in as many calls of 500 as they take."""
+    out: Any = rl.verdicts(args.project, min(args.limit, 500), args.recheck)
+    rows = out["verdicts"]
+    if args.limit > 500 and len(rows) == 500:
+        rows = list(itertools.islice(rl.iter_verdicts(args.project, page=500), args.limit))
+        out = {**out, "verdicts": rows}
+        if out.get("stale") is not None:
+            out["stale"] = sum(bool(v.get("stale")) for v in rows)
+    if len(rows) == args.limit:
+        print(f"the newest {args.limit}: --limit N lists more", file=sys.stderr)
+    return out
+
+
 def _run_workflow(args: Any) -> int:
     try:
         rl = RunLab(args.url)
@@ -1442,7 +1610,7 @@ def _run_workflow(args: Any) -> int:
         else:
             if args.limit < 1:
                 raise ValueError("give a positive --limit")
-            out = rl.verdicts(args.project, args.limit, args.recheck)
+            out = _history(rl, args)
             lines = [f"#{v['id']} {v['project']}  {v['a']} vs {v['b']} on {v['metric']}: "
                      f"{v['verdict']}" + (" (stale)" if v.get("stale") else "")
                      for v in out["verdicts"]] or ["No recorded verdicts."]
@@ -1458,7 +1626,7 @@ def _run_workflow(args: Any) -> int:
 
 def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     """`runlab login | whoami | logout | demo | plan | compare | report | record | history |
-    doctor | import | verdict | worker | format | link | unlink | mcp | guide | check-claims`
+    doctor | import | verdict | worker | format | format check | link | unlink | mcp | guide | check-claims`
     (see the module doc); also installed as `runlab-client`, and run by
     `python -m runlab_client`. Every hint names `prog`, the
     command that was run (default: `runlab-client` when run under that name, else `runlab`),
@@ -1467,7 +1635,14 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
 
     if prog is None:
         prog = "runlab-client" if Path(sys.argv[0]).name.startswith("runlab-client") else "runlab"
-    ap = argparse.ArgumentParser(prog=prog, description="RunLab from the command line.")
+    from ._cli import Parser
+
+    argv = sys.argv[1:] if argv is None else argv
+    if list(argv[:2]) == ["format", "check"]:     # `format SOURCE` writes; `format check` reads
+        from . import formatcheck
+
+        return formatcheck.main(argv[2:], prog)
+    ap = Parser(prog=prog, description="RunLab from the command line.", given=argv)
     ap.add_argument("--version", action="version", version=f"runlab-client {__version__}")
     ap.set_defaults(prog=prog)
     sub = ap.add_subparsers(dest="command", required=True)
@@ -1490,6 +1665,13 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    f"lost laptop's), as `{prog} whoami --keys` lists them")
     g.add_argument("--all", action="store_true", help="sign out everywhere: revoke every API "
                    "key of yours and end every web sign-in")
+    us = sub.add_parser("use", help="set the project that commands use without --project",
+                        description="Save NAME as the default project on this machine, for "
+                        "every command that takes --project except history, demo, link and "
+                        "verdict. The commands name the project they took from it. With no "
+                        "NAME: show the default. RUNLAB_PROJECT, when set, comes first.")
+    us.add_argument("name", nargs="?", metavar="NAME", help="the project")
+    us.add_argument("--clear", action="store_true", help="forget the default project")
     dm = sub.add_parser("demo", help="try RunLab in one command, no sign-in: a 10-seed "
                         "comparison on simulated numbers, ending in a verdict",
                         description="Judge 10 simulated seeds per arm and print the verdict. "
@@ -1525,7 +1707,7 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
                    'param names as placeholders, e.g. "python train.py --arm {arm} --seed '
                    '{seed}"; it prints <metric>=<value>')
     w.add_argument("--study", help="work on this study (st_...) instead of starting one")
-    w.add_argument("--project")
+    w.add_argument("--project", help="the RunLab project (default: `runlab use`)")
     w.add_argument("--a", help="the treatment arm")
     w.add_argument("--b", help="the baseline arm")
     w.add_argument("--metric", help="the planned metric")
@@ -1562,7 +1744,8 @@ def main(argv: list[str] | None = None, prog: str | None = None) -> int:
     verdict.add_parser(sub)
     trackers.add_parser(sub)
     openformat.add_parser(sub)
-    args = ap.parse_args(argv)
+    args, extra = ap.parse_known_args(argv)
+    ap.finish(sub.choices[args.command], args, extra)
     try:
         return _run(ap, args)
     except _BadURL as exc:
@@ -1599,7 +1782,7 @@ def _run(ap: Any, args: Any) -> int:
         return claims.run()
     if args.command != "worker":
         return {"login": _cmd_login, "whoami": _cmd_whoami, "logout": _cmd_logout,
-                "demo": _cmd_demo, "link": _cmd_link, "unlink": _cmd_link}[args.command](args)
+                "demo": _cmd_demo, "use": _cmd_use, "link": _cmd_link, "unlink": _cmd_link}[args.command](args)
     try:
         rl = RunLab(args.url, args.token)
         sid = args.study

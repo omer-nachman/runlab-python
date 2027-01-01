@@ -398,7 +398,7 @@ class Tools:
         runs you already have before any new seed runs. At most 10,000 rows (2 MiB) a call;
         the same rows sent again store nothing twice. Returns runs, added, skipped (already
         stored), diverged (NaN / inf values) and experiments (the arms)."""
-        return _plain(self.rl.import_runs(project, rows, metrics, experiment=experiment,
+        return _plain(self.rl.import_runs(project, rows, metrics, arm=experiment,
                                           seed=seed, source=source or None))
 
     def import_from(self, source: Annotated[str, Field(
@@ -408,7 +408,7 @@ class Tools:
                     project: Project, metrics: Metrics,
                     arm: Annotated[str, Field(max_length=200, description=(
                         "The run setting that names each run's arm (default: the tracker's "
-                        "group or run name)"))] = "",
+                        "group or run name; CSV: its experiment, arm or method column)"))] = "",
                     tracking_uri: Annotated[str, Field(max_length=2000, description=(
                         "MLflow's tracking URI: a store on this machine, or the one "
                         "MLFLOW_TRACKING_URI names (default: MLflow's own setting)"))] = "",

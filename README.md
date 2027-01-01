@@ -193,19 +193,24 @@ Everything else defaults to higher-is-better unless `better` is passed.
 
 ### Import runs you already have (W&B, MLflow, CSV)
 
-Preview the exact request bodies before sending runs. A dry run reads the CSV or contacts the
-tracker using your existing sign-in. It makes no request to RunLab.
+Preview an import before sending runs. A dry run reads the CSV or contacts the tracker using your
+existing sign-in. It makes no request to RunLab.
 
 ```bash
 runlab import runs.csv --project resnet-aug --metric val_acc --dry-run
-runlab import runs.csv --project resnet-aug --metric val_acc --include-param lr --dry-run
+runlab import runs.csv --project resnet-aug --metric val_acc --compare mixup baseline --dry-run
+runlab import runs.csv --project resnet-aug --metric val_acc --include-param lr --dry-run --json
 ```
+
+The preview lists the runs, seeds and metric values of each arm, the parameters, and what is left
+out. `--compare A B` adds whether the two arms can be compared, and exits 1 if they cannot.
+`--json` prints the exact request bodies.
 
 Remove `--dry-run` to upload. Repeat `--include-param KEY` to allow specific parameters or
 `--exclude-param KEY` to omit them. Use exact, flattened names. Run IDs, arms, seeds, state,
 step columns and selected metrics stay in the request. Keep parameters needed to compare
 training budgets. Imports mask known credential fields and token patterns, but arbitrary notes
-can still contain sensitive information. Inspect the preview before sharing it.
+can still contain sensitive information. Inspect the request bodies before sharing them.
 
 In Python, inspect the request bodies in `preview["batches"]` before uploading.
 
@@ -231,7 +236,7 @@ runlab import runs.csv --project resnet-aug --metric val_acc
 
 | What | Where it comes from |
 |---|---|
-| Arm | W&B: the run's group, else its sweep, else its name; MLflow: the `runlab.experiment` tag, else the run name; CSV: the `experiment` column (MLflow's runs table: its `runlab.experiment` tag, else the run name). `--arm KEY` uses a config key instead (e.g. `--arm optimizer`). |
+| Arm | W&B: the run's group, else its sweep, else its name; MLflow: the `runlab.experiment` tag, else the run name; CSV: the `experiment` column (MLflow's runs table: its `runlab.experiment` tag, else the run name), else an `arm` column, else the only column among `method`, `model`, `variant`, `group` and similar names whose values differ. `--arm KEY` uses a config key instead (e.g. `--arm optimizer`). |
 | Seed | The `seed`, `seed_everything` or `random_seed` config key (MLflow: also the `runlab.seed` tag). |
 | Metrics | Each `--metric` (repeat it, or comma-separate), from the run's summary (W&B) or latest value (MLflow). A CSV holding each run's training history (an `epoch`, `step`, `_step` or `global_step` column, as Lightning's `metrics.csv`) gives each run's last logged value; a long table, one value a row (`tag` / `value`, `metric` / `value`), is read one column per name. |
 | Params | Other configuration keys are flattened (for example, `optimizer.lr`) and filtered according to your selection. |
@@ -266,6 +271,7 @@ runlab format mlflow://EXPERIMENT --project resnet-aug --metric val_acc --tracki
 runlab format runs.csv --project resnet-aug --metric val_acc -o resnet.jsonl
 runlab format lmeval:./lm-eval-out --project sft -o sft.jsonl          # --metric optional (default: all)
 runlab format inspect:./logs --project agent -o agent.jsonl            # or a bare path/to/run.eval
+runlab format check resnet.jsonl                                       # does a file conform? (any writer)
 ```
 
 - **Self-verifying & deterministic:** Each line carries a SHA-256 `digest` over RFC 8785 canonical
@@ -282,6 +288,12 @@ runlab format inspect:./logs --project agent -o agent.jsonl            # or a ba
 - **Arm names:** Same defaults as `runlab import` for W&B/MLflow/CSV; for `lmeval:`, the model
   name; for `inspect:`, `experiment` metadata, else model plus varying task/generate settings.
   Override with `--arm KEY`. Omit `-o` to write to stdout (summary goes to stderr).
+- **Check any file, offline:** `runlab format check FILE` tells whether a file conforms to the
+  format, whoever wrote it, and names each problem's line, record id and rule: digests, the
+  header's counts and project, duplicate ids, NaN written as a number, a preregistered plan
+  changed afterwards, records newer than the header's spec. Exit code 0 conforms, 1 does not, 2
+  unreadable. `--json` prints the answer for a script or CI step, `--strict` fails on warnings
+  too (such as a verdict whose arm has no result in the file), and `-` reads standard input.
 
 To prepare the same export in Python, call `emit` and read the JSON Lines from `export["lines"]`.
 
@@ -291,7 +303,7 @@ from runlab_client.openformat import emit
 export = emit(source="runs.csv", project="resnet-aug", metrics="val_acc")
 ```
 
-Checking and importing the exported file requires the full RunLab installation.
+Importing the exported file into a project requires the full RunLab installation.
 To upload the original CSV or tracker runs with this client, use `runlab import`.
 
 ### Recording results from logs
@@ -410,7 +422,9 @@ in `params` and `arm_params` allow letters, digits, and `_.:+=-` only.
 ### CLI commands
 
 All commands run as `runlab`, `runlab-client`, or `python -m runlab_client`.
-Use `--json` with `record`, `history` or `doctor` for machine-readable output.
+Use `--json` with `record`, `history` or `doctor` for machine-readable output. After
+`runlab use P`, `plan`, `compare`, `report`, `record`, `import`, `format` and `worker` work without
+`--project` and name the project they used.
 
 | Command | What it does |
 |---|---|
@@ -418,15 +432,17 @@ Use `--json` with `record`, `history` or `doctor` for machine-readable output.
 | `runlab login [--url URL] [--no-browser] [--rotate]` | Sign in with GitHub and save a key; `--rotate` replaces this machine's key immediately. |
 | `runlab whoami [--url URL] [--keys]` | Show your signed-in identity; `--keys` lists live keys (`*` = this machine). |
 | `runlab logout [--key ID \| --all]` | Sign out here, revoke one key (`--key ID`), or revoke all keys and web sessions (`--all`). |
-| `runlab import SOURCE --project P --metric M [--dry-run] [--arm KEY] [--include-unfinished] [--compare A B] [--better auto\|higher\|lower] [--json]` | Send runs from `wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT` (`--tracking-uri URI`), or a `.csv` file, read on this machine. `--compare` ends with the verdict on A vs B. |
-| `runlab plan --project P --a A --b B --metric M --hypothesis H --n-max N [--stopping msprt\|fixed] [--amend REASON] [--json]` | Plan a comparison before its seeds run. Also `--n-min`, `--better`, `--alpha`, `--scale`, `--rope`, `--margin-pct`, `--test`, `--history`. |
-| `runlab compare --project P --a A --b B --metric M [--better auto\|higher\|lower] [--alpha ALPHA] [--margin D] [--margin-pct P] [--json]` | The verdict on A vs B. |
+| `runlab use [NAME \| --clear]` | Save, show or forget this machine's default project. `RUNLAB_PROJECT`, when set, comes first. |
+| `runlab import SOURCE --project P --metric M [--dry-run] [--arm KEY] [--include-unfinished] [--compare A B] [--better auto\|higher\|lower] [--json]` | Send runs from `wandb://ENTITY/PROJECT`, `mlflow://EXPERIMENT` (`--tracking-uri URI`), or a `.csv` file, read on this machine. `--compare` ends with the verdict on A vs B. `--dry-run` sends nothing: it shows the runs per arm and, with `--compare`, whether A and B can be compared. |
+| `runlab plan A B --project P --metric M --hypothesis H --n-max N [--stopping msprt\|fixed] [--amend REASON] [--json]` | Plan a comparison before its seeds run: A has the change, B is the baseline (also `--a A --b B`). Also `--n-min`, `--better`, `--alpha`, `--scale`, `--rope`, `--margin-pct`, `--test`, `--history`. |
+| `runlab compare A B --project P --metric M [--better auto\|higher\|lower] [--alpha ALPHA] [--margin D] [--margin-pct P] [--json]` | The verdict on A vs B (also `--a A --b B`). |
 | `runlab report --project P [--arm ARM] [--metric METRIC] [--q Q] [--json]` | Which claims may be quoted, across every comparison in the project. |
 | `runlab format SOURCE --project P [--metric M] [--arm KEY] [--tracking-uri URI] [--include-unfinished] [-o FILE]` | Write `wandb://`, `mlflow://`, `lmeval:DIR`, `inspect:LOGS` (or `.eval`), or `.csv` runs to a sealed `runlab.format/v1` JSONL file offline (no sign-in). |
+| `runlab format check FILE [--json] [--strict]` | Check a `runlab.format/v1` file against the format's conformance rules offline: exit 0 conforms, 1 does not, 2 unreadable; `-` reads standard input. |
 | `runlab doctor [--online]` | Check Python, client version, available integrations and credentials locally. Add `--online` to verify sign-in. |
 | `runlab record --project P --arm A --seed 0 --metric acc=0.91` | Record one seed. Repeat `--metric` for more values. |
 | `runlab record --project P --file train.log` | Send only `RESULT:` lines. Use `--file -` for standard input. |
-| `runlab history [--project P] [--limit 50] [--recheck]` | Show recent verdicts. Recheck to flag stale results. |
+| `runlab history [--project P] [--limit 50] [--recheck]` | Show recent verdicts of every project, or of one; `--limit` can be any number. Recheck to flag stale results. |
 | `runlab worker --cmd CMD (--study ID \| --project P --a A --b B --metric M --max-usd USD --usd-per-hour USD) [--param K=V] [--arm-param ARM:K=V] [--worker NAME] [--timeout S] [--lease-s S] [--cwd DIR]` | Run a sequential study's seed pairs on this machine. |
 | `runlab verdict [--results "GLOB [--project P] [--arm A]"] [--spec PATH] [--spec-from base\|head] [--post]` | Record results, compare spec arms, and pass or fail a PR check. |
 | `runlab link [owner/name] [--project P]... [--replace]` | Link a repository to your projects for the GitHub App's check; with none, list your links. |
@@ -451,16 +467,18 @@ verdicts are a `Literal`, so an editor or type checker knows every key. A misspe
 | `RunLab` method | Returns / notes |
 |---|---|
 | `me()` | `name`, `role` |
+| `project(name=None)` | A `Project`: the project methods below without their `project` argument, `history()` for `verdicts()`. Without a name: `RUNLAB_PROJECT`, else the one `runlab use` saved |
 | `plan(project, a, b, metric, hypothesis, n_max, *, ...)` | `plan`, `power_check`, `text` (options: `better`, `alpha`, `n_min`, `stopping`, `scale`, `rope`, `margin_pct`, `amend`, `test`, `history`) |
 | `result(project, arm, *, seed=None, params=None, **metrics)` | `stored`, `already` (one `RESULT:` line per metric) |
 | `record(project, results)` | `stored`, `already` (string or list of `RESULT:` lines) |
-| `import_from(source, project, metrics, *, arm=None, tracking_uri="", include_unfinished=False, dry_run=False, include_params=None, exclude_params=None)` | Reads W&B, MLflow, or CSV here and sends the runs: `runs`, `added`, `skipped`, `unfinished`, `next` |
-| `import_runs(project, rows, metrics, *, experiment="experiment", seed="seed", source=None)` | Stores a run table you already hold (up to 10,000 rows / 2 MiB a call): `added`, `skipped`, `diverged` |
+| `import_from(source, project, metrics, *, arm=None, tracking_uri="", include_unfinished=False, dry_run=False, include_params=None, exclude_params=None)` | Reads W&B, MLflow, or CSV here and sends the runs: `runs`, `added`, `skipped`, `unfinished`, `next`, and `arm_column` when a CSV's arm column was found by its name |
+| `import_runs(project, rows, metrics, *, arm="experiment", seed="seed", source=None)` | Stores a run table you already hold; `arm` and `seed` name its columns (up to 10,000 rows / 2 MiB a call): `added`, `skipped`, `diverged` |
 | `sanity(log, *, metric=None, classes=None, val_metric=None, train_metric=None, shuffled_log=None, baseline=None, code=None, overfit=None)` | Checks one short run's printed log: `ok`, and `checks` with a `pass`, `warn` or `fail` each |
 | `compare(project, a, b, metric, *, ...)` | `verdict`, `diff`, `ci`, `p`, `test`, `n`, `prereg`, `warnings`, `p_better`, `bayes`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `better`, `alpha`, `margin`, `margin_pct`) |
 | `compare_evals(project, a, b, *, ...)` | Item-level paired eval verdict (`a`, `b`: lists of item dicts or platform records): `verdict`, `rows`, `safe_claim`, `do_not_claim`, `next_step`, `text` (options: `source` = `items`/`braintrust`/`langfuse`/`langsmith`, `better`, `alpha`, `metrics`, `over`) |
 | `report(project, *, arm="", metric="", q=0.05)` | `claims`, counts per status, `text` |
-| `verdicts(project="", limit=50, recheck=False)` | `verdicts`, `stale`, and `recheck` when requested |
+| `verdicts(project="", limit=50, recheck=False, *, before=None)` | `verdicts` (newest first, up to 500 a call; `before=ID`: only older ones), `stale`, and `recheck` when requested |
+| `iter_verdicts(project="", *, page=100)`, `iter_studies(project="", *, page=100)` | Every verdict or study, newest first, fetched as you loop |
 | `verdict(verdict_id)` | Full verdict: `seeds`, `check`, `now` |
 | `evidence(method="", on="", *, baseline="", metric="", project="", alpha=None)` | What the stored results say about a method: `label` (`supported`, `refuted`, `mixed`, `inconclusive`, `reanalysed_only`, `reported_only`, `unknown`), `groups` (one pooled gain per question), `records`, `text`; with no method, the counts |
 | `evidence_prior(method, on="", *, baseline="", metric="", project="", delta=None, sd=None, alpha=None)` | Before a plan: the gain a new study should expect (`mu`, prediction interval `pi`), `p_gain`, and `seeds` to plan with. A prediction, not a verdict |
@@ -470,7 +488,7 @@ verdicts are a `Literal`, so an editor or type checker knows every key. A misspe
 | `run_worker(study_id, cmd, *, worker=None, cwd=None, timeout=None, lease_s=None, log=None)` | Runs seed pairs locally until ended; returns the study |
 | `work(study_id, *, seed=None, results=None, failed=None, wall_s=None, worker=None, lease_s=None)` | Low-level worker loop: `study`, `pair` (or null), `retry_after_s` |
 | `start_study(project, command, a, b, metric, max_usd, *, params=None, arm_params=None)` | Hosted study |
-| `study(study_id)`, `studies(project="", limit=50)`, `wait_study(study_id, timeout=86400, poll_s=30)` | One study, list of studies, or poll until ended |
+| `study(study_id)`, `studies(project="", limit=50, *, before=None)`, `wait_study(study_id, timeout=86400, poll_s=30)` | One study, list of studies, or poll until ended |
 | `ask(project, change, baseline, metric, max_usd, hours_per_run, *, cmd=None, anyway=False, timeout=86400, poll_s=30, log=None, **options)` | File, register, start and wait in one call (`**options`: `file_request` kwargs); returns the ended request (`decided` or `declined`) |
 | `file_request(project, change, baseline, metric, max_usd, hours_per_run, *, command=None, cmd=None, usd_per_hour=None, effect=None, sd=None, alpha=None, hypothesis=None, template=None)` | The request in state `quoted`, with its `quote` |
 | `register_request(request_id, *, anyway=False)`, `start_request(request_id, *, worker=False, params=None, arm_params=None)` | The request (`registered` or `declined`); `request` and `study` |
@@ -482,7 +500,8 @@ verdicts are a `Literal`, so an editor or type checker knows every key. A misspe
 
 Module-level helpers (`from runlab_client import ...`): `result_line(arm, metric, value, *, seed=None, **params)`
 builds one `RESULT:` line; `login(url=None, *, browser=True, host=None, show=None)` runs the
-interactive login flow and saves the key; `saved_login()` and `config_dir()` inspect the saved
+interactive login flow and saves the key; `default_project()` is the default project and where it
+is set; `saved_login()` and `config_dir()` inspect the saved
 `(url, key)` and its directory. Offline open-format export:
 `from runlab_client.openformat import emit` (`emit(source, project, metrics=None, *, arm=None, uri="", include_unfinished=False)`).
 
@@ -493,6 +512,9 @@ HTTP errors and malformed JSON responses raise `RunLabError` with `.status` (HTT
 matches for typos), `401` missing/invalid token, `403` role too low, `404` unknown verdict, study or
 request id, `413` body too large (`record` / `compare_evals`: 4 MiB, `import_runs`: 2 MiB, other
 calls: 64 KiB — split larger batches across calls).
+
+To catch one kind of failure, use its subclass of `RunLabError`: `AuthError` (401, 403),
+`NotFoundError` (404), `RateLimitError` (429), `ServerError` (5xx) or `UnreachableError` (0).
 
 Reads and idempotent writes (`plan`, `record`/`result`, `import_runs`/`import_from`, `compare`,
 `compare_evals`, `sanity`, `work`, `link`, `verify_deliverable`) retry up to 3 times on connection errors
@@ -511,7 +533,7 @@ data or key. It is off by default, and the command prints where the report went.
 [semantic versioning](https://semver.org/): minor releases (`0.4 → 0.5`) may include breaking
 changes (listed first in
 [CHANGELOG.md](https://github.com/omer-nachman/runlab-python/blob/main/CHANGELOG.md)); patch
-releases never do. Pin `runlab-client~=0.5.0` to take fixes only.
+releases never do. Pin `runlab-client~=0.6.0` to take fixes only.
 
 1.0 ships once all of these hold: no breaking API or CLI changes for 8 weeks, RunLab uptime
 ≥ 99.5% over 30 days, and every remaining [known limit](#known-limits) is fixed or flagged in

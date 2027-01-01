@@ -178,16 +178,20 @@ def wide(rows: list[dict[str, Any]], metrics: list[str] | None = None,
 
 
 def read_csv(path: str, metrics: list[str] | None = None,
-             long: dict[str, Any] | None = None, arm: str | None = None
-             ) -> list[dict[str, Any]]:
+             long: dict[str, Any] | None = None, arm: str | None = None,
+             named: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """One run per row of a CSV file (`read_rows`: also as Excel saves it; a long table read
-    `wide`; MLflow's runs table as `mlflow://` reads its runs): its `experiment` column is the
-    arm, `state` (or a tracker's `status`) the run's state, every column a param or (when
-    named) a metric."""
-    from .openformat import _state_col, _tracker_columns, read_rows
+    `wide`; MLflow's runs table as `mlflow://` reads its runs): its `experiment` column (else
+    the one `_arm_column` finds, told in `named`) is the arm, `state` (or a tracker's `status`)
+    the run's state, every column a param or (when named) a metric."""
+    from .openformat import _named_arms, _state_col, _tracker_columns, read_rows
 
     name = Path(path).name
     rows = _tracker_columns(read_rows(path), metrics or [], arm)
+    if not arm:
+        rows, column = _named_arms(rows, metrics or [])
+        if column and named is not None:
+            named["arm_column"] = column
     state = _state_col(rows, list(dict.fromkeys(k for r in rows for k in r)))
     return [_run(f"csv:{name}:{i + 1}", r.get("experiment"),
                  {k: v for k, v in r.items()
@@ -198,13 +202,15 @@ def read_csv(path: str, metrics: list[str] | None = None,
 
 def read(kind: str, where: str, *, uri: str = "", client: Any = None,
          metrics: list[str] | None = None, long: dict[str, Any] | None = None,
-         arm: str | None = None) -> list[dict[str, Any]]:
-    """The runs `parse` named, read on this machine (`read_csv`'s `metrics`, `long`, `arm`)."""
+         arm: str | None = None, named: dict[str, str] | None = None
+         ) -> list[dict[str, Any]]:
+    """The runs `parse` named, read on this machine (`read_csv`'s `metrics`, `long`, `arm`,
+    `named`)."""
     if kind == "wandb":
         return read_wandb(where, client)
     if kind == "mlflow":
         return read_mlflow(where, uri, client)
-    return read_csv(where, metrics, long, arm)
+    return read_csv(where, metrics, long, arm, named)
 
 
 def steps(runs: list[dict[str, Any]]) -> bool:
@@ -268,7 +274,7 @@ def table(runs: list[dict[str, Any]], metrics: list[str], arm: str | None = None
     for r in runs:
         name = r["arm"] if arm is None else r["params"].get(arm)
         if name in (None, ""):
-            why = f"no {arm or 'arm (CSV: experiment column; or give --arm)'}"
+            why = f"no {arm or 'arm (CSV: experiment or arm column; or give --arm)'}"
             left[why] = left.get(why, 0) + 1
             continue
         values = {m: x for m in metrics if (x := _metric(r["metrics"].get(m))) is not None}
@@ -416,7 +422,9 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
         raise ValueError("choose a non-credential column for --arm")
     kind, where = parse(source)
     long: dict[str, Any] = {}
-    runs = read(kind, where, uri=uri, client=client, metrics=names, long=long, arm=arm)
+    named: dict[str, str] = {}
+    runs = read(kind, where, uri=uri, client=client, metrics=names, long=long, arm=arm,
+                named=named)
     if arm is not None:
         has_arm(runs, arm, names)
     runs, unfinished = select(runs, include_unfinished, arm)
@@ -426,7 +434,7 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
     _select_params(rows, names, include_params, exclude_params)
     calls = list(batches(rows, names, steps(runs)))    # a refused one before any is sent
     if dry_run:
-        return {"dry_run": True, "calls": 0, "left_out": left,
+        return {**named, "dry_run": True, "calls": 0, "left_out": left,
                 "unfinished": {redact(k): v for k, v in unfinished.items()},
                 "batches": [import_body(project, part, group, "experiment", "seed", kind)
                             for group, part in calls]}
@@ -445,7 +453,7 @@ def send(rl: RunLab, source: str, project: str, metrics: str | list[str], *,
     extra: dict[str, Any] = {"long_table": long} if long else {}
     if folded:
         extra.update(history_rows=folded, history_rows_without_metric=unsent)
-    return {**total, **extra, "experiments": sorted(arms), "unfinished": unfinished,
+    return {**total, **extra, **named, "experiments": sorted(arms), "unfinished": unfinished,
             "left_out": left, "next": nudge(kind, project, names[0])}
 
 
@@ -453,6 +461,8 @@ def summary(out: dict[str, Any], source: str) -> list[str]:
     """`send`'s answer in words, one line per fact, the native-logging line last."""
     lines = [f"{out['runs']} runs from {source} into {out['project']}: {out['added']} results "
              f"added, {out['skipped']} already stored"]
+    if out.get("arm_column"):
+        lines.append(f"arms named by the column {out['arm_column']!r} (--arm KEY picks another)")
     if out["experiments"]:
         lines.append(f"new results in arms: {', '.join(out['experiments'])}")
     if out.get("long_table"):
@@ -487,18 +497,21 @@ def add_parser(sub: Any) -> None:
                         "scalar config) to a RunLab project. Unfinished runs are skipped and "
                         "counted. Sending the same runs again stores nothing twice.")
     im.add_argument("source", help="wandb://ENTITY/PROJECT, mlflow://EXPERIMENT or a .csv file")
-    im.add_argument("--project", required=True, help="the RunLab project to import into")
+    im.add_argument("--project", help="the RunLab project to import into (default: "
+                    "`runlab use`)")
     im.add_argument("--metric", action="append", required=True, metavar="NAME",
                     help="a metric to import (repeatable, or comma-separated)")
     im.add_argument("--arm", metavar="KEY", help="the config key (CSV: column) naming each "
                     "run's arm (default: W&B group, MLflow runlab.experiment tag or run name, "
-                    "CSV experiment column)")
+                    "CSV experiment column, else arm, else the only one of method, model, "
+                    "variant, group and the like whose values differ)")
     im.add_argument("--tracking-uri", default="", metavar="URI",
                     help="MLflow tracking URI (default: MLFLOW_TRACKING_URI, else MLflow's own)")
     im.add_argument("--include-unfinished", action="store_true", help="also send crashed, "
                     "killed and failed runs, with a state param (running ones never)")
-    im.add_argument("--dry-run", action="store_true", help="print the masked request bodies "
-                    "as JSON without contacting RunLab (trackers are still read)")
+    im.add_argument("--dry-run", action="store_true", help="show what would be sent, per arm, "
+                    "without contacting RunLab (trackers are still read); with --compare, "
+                    "whether A and B can be compared; with --json, the masked request bodies")
     params = im.add_mutually_exclusive_group()
     params.add_argument("--include-param", action="append", metavar="KEY",
                         help="keep only these extra parameters (repeatable)")
@@ -517,15 +530,12 @@ def add_parser(sub: Any) -> None:
 
 
 def run(args: Any) -> int:
-    from . import RunLab, RunLabError, _printable, commands
+    from . import RunLab, RunLabError, _printable, commands, preview
 
     code, judged = 0, []
     try:
         if args.better and not args.compare:
             raise ValueError("--better needs --compare A B")
-        if args.dry_run and args.compare:
-            raise ValueError("--dry-run sends nothing, so --compare has nothing to judge: "
-                             "drop one of them")
         rl = RunLab(args.url, args.token)
         out = rl.import_from(
             args.source, args.project, args.metric, arm=args.arm,
@@ -539,8 +549,13 @@ def run(args: Any) -> int:
         print(f"error: {_printable(exc)}", file=sys.stderr)
         return 2
     if args.dry_run:
-        print(json.dumps(out, sort_keys=True))
-        return 0
+        answers = preview.comparable(out, *args.compare) if args.compare else []
+        if args.json:
+            print(json.dumps({**out, "comparable": answers} if answers else out, sort_keys=True))
+        else:
+            for line in preview.text(out, args.source, args.project, answers).splitlines():
+                print(_printable(line))
+        return 0 if all(x["possible"] for x in answers) else 1
     if not args.json:
         print("\n".join(summary(out, args.source)))
     a, b = args.compare or ("", "")

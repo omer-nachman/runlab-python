@@ -2026,6 +2026,17 @@
                 "1"
               ]
             }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Only verdicts older than this verdict `id`: give the last one's for the next page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
           }
         ],
         "responses": {
@@ -4000,6 +4011,15 @@
               "default": 50,
               "minimum": 1,
               "maximum": 500
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Only studies older than this study `id`: give the last one's for the next page.",
+            "schema": {
+              "type": "string"
             }
           }
         ],

@@ -1,0 +1,436 @@
+{
+  "runlab.format/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.format/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "spec",
+      "emitter",
+      "project",
+      "counts",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.format/v1"
+      },
+      "spec": {
+        "type": "string",
+        "pattern": "^1\\.[0-9]+$"
+      },
+      "emitter": {
+        "type": "string",
+        "pattern": "."
+      },
+      "emitter_version": {
+        "type": "string"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "counts": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "runlab.result/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.result/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "id",
+      "project",
+      "experiment",
+      "metric",
+      "value",
+      "created_at",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.result/v1"
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^result:.+$"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "experiment": {
+        "type": "string",
+        "pattern": "."
+      },
+      "metric": {
+        "type": "string",
+        "pattern": "."
+      },
+      "value": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "nonfinite": {
+        "enum": [
+          "nan",
+          "inf",
+          "-inf"
+        ]
+      },
+      "seed": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "params": {
+        "type": "object"
+      },
+      "run_id": {
+        "type": "string"
+      },
+      "commit": {
+        "type": "string"
+      },
+      "env": {
+        "type": "object"
+      },
+      "data_hash": {
+        "type": "string"
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "runlab.prereg/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.prereg/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "id",
+      "project",
+      "kind",
+      "plan",
+      "sha256",
+      "created_at",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.prereg/v1"
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^prereg:.+$"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "hypothesis_id": {
+        "type": [
+          "integer",
+          "string"
+        ]
+      },
+      "kind": {
+        "type": "string",
+        "pattern": "."
+      },
+      "plan": {
+        "type": "object"
+      },
+      "sha256": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "runlab.verdict/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.verdict/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "id",
+      "project",
+      "a",
+      "b",
+      "metric",
+      "verdict",
+      "created_at",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.verdict/v1"
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^verdict:.+$"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "a": {
+        "type": "string"
+      },
+      "b": {
+        "type": "string"
+      },
+      "metric": {
+        "type": "string"
+      },
+      "verdict": {
+        "type": "string",
+        "pattern": "."
+      },
+      "test": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "p": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "diff": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "n": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "alpha": {
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "lower_better": {
+        "type": [
+          "boolean",
+          "null"
+        ]
+      },
+      "ci": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxItems": 2
+      },
+      "extra": {
+        "type": "object"
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "runlab.lineage/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.lineage/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "project",
+      "src",
+      "dst",
+      "relation",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.lineage/v1"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "src": {
+        "type": "string",
+        "pattern": "^(verdict|result|data|config|seed|commit|run):.+$"
+      },
+      "dst": {
+        "type": "string",
+        "pattern": "^(verdict|result|data|config|seed|commit|run):.+$"
+      },
+      "relation": {
+        "enum": [
+          "prov:wasDerivedFrom",
+          "prov:used",
+          "prov:wasGeneratedBy"
+        ]
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "runlab.run/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.run/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "id",
+      "project",
+      "created_at",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.run/v1"
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^run:.+$"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "compute_seconds": {
+        "type": "number",
+        "minimum": 0
+      },
+      "dollars": {
+        "type": "number",
+        "minimum": 0
+      },
+      "tokens": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "wall_seconds": {
+        "type": "number",
+        "minimum": 0
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "runlab.tuning/v1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "runlab.tuning/v1",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "schema",
+      "id",
+      "project",
+      "experiment",
+      "arm",
+      "ran",
+      "created_at",
+      "digest"
+    ],
+    "properties": {
+      "schema": {
+        "const": "runlab.tuning/v1"
+      },
+      "id": {
+        "type": "string",
+        "pattern": "^tuning:.+$"
+      },
+      "project": {
+        "type": "string",
+        "pattern": "."
+      },
+      "experiment": {
+        "type": "string",
+        "pattern": "."
+      },
+      "arm": {
+        "type": "string",
+        "pattern": "."
+      },
+      "ran": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "seconds": {
+        "type": "number",
+        "minimum": 0
+      },
+      "created_at": {
+        "type": "number",
+        "minimum": 0
+      },
+      "digest": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    }
+  }
+}

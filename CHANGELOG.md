@@ -4,6 +4,49 @@ All notable changes to `runlab-client`. Breaking changes come first in each rele
 [Semantic versioning](https://semver.org/); in 0.x a minor version may break something, a
 patch never does (see "Versioning and 1.0" in the README).
 
+## 0.6.0 (2026-12-31)
+
+### Breaking
+- `runlab import --dry-run` prints a readable preview: runs, seeds and metric values per arm,
+  parameters, and what is left out. The request bodies it printed before are behind `--json`,
+  unchanged. Python's `import_from(..., dry_run=True)` still returns them.
+
+### Added
+- `runlab import --dry-run --compare A B` tells whether the two arms can be compared, and seed by
+  seed or not, before anything is uploaded. Exit code 1 if they cannot.
+- `runlab import` and `runlab format` read the arms of a CSV without an `experiment` column from
+  its `arm` column, else from the only column among `method`, `model`, `variant`, `group` and
+  similar names whose values differ, and name the column used. Two candidates are refused with
+  the `--arm` to add. Before, every such file needed `--arm`.
+- `runlab use NAME` saves a default project: `plan`, `compare`, `report`, `record`, `import`,
+  `format` and `worker` then work without `--project`, and name the project they used.
+  `RUNLAB_PROJECT` comes first when set. In Python, `RunLab().project()` uses it too.
+- `runlab format check FILE` checks an open-format file (`runlab.format/v1`, whoever wrote it)
+  against the format's conformance rules, with no sign-in, network or extra package: digests, the
+  header's counts and project, duplicate ids, NaN written as a number, a changed preregistered
+  plan, records newer than the header's spec. Exit code 0 conforms, 1 does not, 2 unreadable.
+  `--json` prints the answer as JSON, `--strict` fails on warnings too, `-` reads standard input.
+- `runlab compare A B` and `runlab plan A B` name the arms without `--a` and `--b`.
+- A misspelled option or command is answered with the closest one:
+  `(did you mean --margin, not --margn?)`.
+- `iter_verdicts()` and `iter_studies()` go through every verdict or study, and `verdicts()` and
+  `studies()` take `before=ID` for the next page. `runlab history --limit` goes above 500, and
+  says when it stopped at the limit.
+- `AuthError`, `NotFoundError`, `RateLimitError`, `ServerError` and `UnreachableError`, subclasses
+  of `RunLabError`: code that catches `RunLabError` works as before.
+- `Project` has `import_runs`, `import_from`, `compare_evals`, `start_study`,
+  `start_worker_study`, `studies`, `iter_verdicts` and `iter_studies`.
+
+### Changed
+- `import_runs(arm="column")` names the arm column, as `import_from` does. `experiment=` still
+  works, with a `DeprecationWarning`.
+
+### Fixed
+- `runlab import` and `runlab format` refuse a CSV row that has more values than the header has
+  columns, naming the line. In a comma-separated file with decimal commas, `base,0,0,85` was read
+  as a metric of 0 and the 85 was dropped. Write decimals with a point, or put quotes around a
+  cell that holds the separator. Empty cells after the last column are still accepted.
+
 ## 0.5.3 (2026-12-31)
 
 ### Security
